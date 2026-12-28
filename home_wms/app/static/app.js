@@ -928,6 +928,59 @@
     await Promise.all([loadZones(), loadPantry(), loadSettings()]);
   }
 
+  // Dark / Light / Auto Theme Controller
+  const THEME_KEY = "home_wms_theme";
+  const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+  function effectiveTheme(pref) {
+    if (pref === "dark" || pref === "light") return pref;
+    return systemDarkQuery.matches ? "dark" : "light";
+  }
+
+  function applyTheme(pref) {
+    const mode = pref === "dark" || pref === "light" ? pref : "auto";
+    if (mode === "auto") {
+      delete document.documentElement.dataset.theme;
+    } else {
+      document.documentElement.dataset.theme = mode;
+    }
+    try {
+      localStorage.setItem(THEME_KEY, mode);
+    } catch (e) {}
+
+    const active = effectiveTheme(mode);
+    const isDark = active === "dark";
+    const meta = document.getElementById("meta-theme-color");
+    if (meta) meta.setAttribute("content", isDark ? "#0B1120" : "#0F766E");
+
+    const topBtn = document.getElementById("theme-toggle-btn");
+    if (topBtn) {
+      topBtn.textContent = isDark ? "☀️" : "🌙";
+      topBtn.title = isDark ? "Switch to light mode" : "Switch to dark mode";
+    }
+    const railIcon = document.getElementById("rail-theme-icon");
+    const railLabel = document.getElementById("rail-theme-label");
+    if (railIcon) railIcon.textContent = isDark ? "☀️" : "🌙";
+    if (railLabel) railLabel.textContent = isDark ? "Light mode" : "Dark mode";
+
+    const sel = document.getElementById("set-theme-select");
+    if (sel) sel.value = mode;
+  }
+
+  function toggleThemeQuick() {
+    const currentPref = localStorage.getItem(THEME_KEY) || "auto";
+    const next = effectiveTheme(currentPref) === "dark" ? "light" : "dark";
+    applyTheme(next);
+  }
+
+  document.getElementById("theme-toggle-btn")?.addEventListener("click", toggleThemeQuick);
+  document.getElementById("rail-theme-btn")?.addEventListener("click", toggleThemeQuick);
+  document.getElementById("set-theme-select")?.addEventListener("change", (e) => applyTheme(e.target.value));
+  systemDarkQuery.addEventListener?.("change", () => {
+    if ((localStorage.getItem(THEME_KEY) || "auto") === "auto") applyTheme("auto");
+  });
+  applyTheme(localStorage.getItem(THEME_KEY) || "auto");
+
   // Initial load + handle direct QR code links (/c/A7K2 or /b/B4X9)
   (async () => {
     await refreshAll();

@@ -3,8 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#0F766E">
+  <meta name="theme-color" content="#0F766E" id="meta-theme-color">
   <title>Home WMS</title>
+  <script>
+    (() => {
+      try {
+        const pref = localStorage.getItem("home_wms_theme") || "auto";
+        if (pref === "dark" || pref === "light") {
+          document.documentElement.dataset.theme = pref;
+        }
+        const isDark = pref === "dark" || (pref === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        const meta = document.getElementById("meta-theme-color");
+        if (meta) meta.setAttribute("content", isDark ? "#0B1120" : "#0F766E");
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="static/styles.css">
 </head>
 <body>
@@ -43,6 +56,10 @@
           <span class="nav-label">Settings</span>
         </button>
       </nav>
+      <button type="button" id="rail-theme-btn" class="rail-theme-btn" aria-label="Toggle dark mode">
+        <span id="rail-theme-icon">🌙</span>
+        <span id="rail-theme-label">Dark mode</span>
+      </button>
     </aside>
 
     <!-- Main Scroll Area -->
@@ -51,7 +68,10 @@
       <section id="tab-pantry" class="tab-panel active">
         <header class="top-bar">
           <h1>My Pantry</h1>
-          <span id="ha-status-chip" class="status-chip chip-keep">Keep Sync</span>
+          <div class="top-bar-actions">
+            <span id="ha-status-chip" class="status-chip chip-keep">Keep Sync</span>
+            <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode">🌙</button>
+          </div>
         </header>
 
         <div class="summary-grid" id="summary-cards">
@@ -279,8 +299,21 @@
           <h1>Zones &amp; Settings</h1>
         </header>
 
-        <!-- Zones & Nested Bins -->
+        <!-- Appearance -->
         <div class="card">
+          <h2>Appearance</h2>
+          <p class="muted">Follows your device theme automatically, or pick Light / Dark.</p>
+          <label class="mt-12" style="display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:700;color:var(--label-ink);">Theme
+            <select id="set-theme-select">
+              <option value="auto">Auto (Match Device)</option>
+              <option value="dark">Dark Mode</option>
+              <option value="light">Light Mode</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- Zones & Nested Bins -->
+        <div class="card mt-16">
           <h2>Zones &amp; Nested Bins</h2>
           <p class="muted">Organize shelves, drawers, freezer bins &amp; garage totes — each gets a Bin QR sticker.</p>
           <form id="zone-form" class="form-stack mt-12">
