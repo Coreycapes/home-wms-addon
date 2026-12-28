@@ -218,7 +218,11 @@
             <input type="text" id="upc-input" placeholder="Enter or scan UPC barcode…">
             <button type="button" class="btn btn-teal" id="upc-lookup-btn">Lookup</button>
           </div>
-          <button type="button" class="btn btn-outline" id="upc-camera-btn">Start Camera Barcode Scan</button>
+          <div class="row-actions" style="flex-wrap:nowrap;">
+            <button type="button" class="btn btn-outline" id="upc-camera-btn">Live Scan</button>
+            <button type="button" class="btn btn-teal" style="width:100%;" id="upc-photo-btn">Snap Barcode Photo</button>
+          </div>
+          <input type="file" id="upc-photo-input" accept="image/*" capture="environment" class="hidden">
           <div id="upc-camera-box" class="camera-box hidden"></div>
           <div id="upc-result" class="mt-12"></div>
         </div>
@@ -337,7 +341,11 @@
             <button type="button" class="btn btn-teal" id="scan-go-btn">Open</button>
           </div>
           <div id="scan-matches" class="match-box hidden mt-8"></div>
-          <button type="button" class="btn btn-outline mt-8" id="qr-camera-btn">Start Camera QR Scanner</button>
+          <div class="row-actions mt-8" style="flex-wrap:nowrap;">
+            <button type="button" class="btn btn-outline" id="qr-camera-btn">Live Scan</button>
+            <button type="button" class="btn btn-teal" style="width:100%;" id="qr-photo-btn">Snap QR Photo</button>
+          </div>
+          <input type="file" id="qr-photo-input" accept="image/*" capture="environment" class="hidden">
           <div id="qr-camera-box" class="camera-box hidden"></div>
         </div>
 
@@ -569,7 +577,7 @@
     <button id="toast-undo" class="toast-undo hidden">UNDO</button>
   </div>
 
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="static/vendor/html5-qrcode.min.js" defer></script>
   <script src="static/app.js" defer></script>
 </body>
 </html>

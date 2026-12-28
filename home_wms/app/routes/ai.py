@@ -17,11 +17,15 @@ from app.services.ai_adapter import (
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 
+MAX_IMAGE_BYTES = 15 * 1024 * 1024  # 15 MB
+
 
 @router.post("/receipt")
 async def ai_parse_receipt(file: UploadFile = File(...)) -> dict:
     settings = load_settings()
-    image_bytes = await file.read()
+    image_bytes = await file.read(MAX_IMAGE_BYTES + 1)
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image is too large (max 15 MB).")
     if not image_bytes:
         raise HTTPException(status_code=400, detail="Uploaded receipt image is empty.")
     try:
@@ -35,7 +39,9 @@ async def ai_parse_receipt(file: UploadFile = File(...)) -> dict:
 @router.post("/product")
 async def ai_identify_product(file: UploadFile = File(...)) -> dict:
     settings = load_settings()
-    image_bytes = await file.read()
+    image_bytes = await file.read(MAX_IMAGE_BYTES + 1)
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image is too large (max 15 MB).")
     if not image_bytes:
         raise HTTPException(status_code=400, detail="Uploaded product image is empty.")
     try:

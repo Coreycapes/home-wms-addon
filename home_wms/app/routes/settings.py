@@ -4,13 +4,22 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from app.config import load_settings, save_settings
+from app.config import is_supervisor_mode, load_settings, save_settings
 from app.services.ha_client import HomeAssistantClient
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+
+def _require_ingress_if_supervisor(request: Request) -> None:
+    """Block unauthenticated Settings edits over direct LAN port when running inside HA."""
+    if is_supervisor_mode() and not request.headers.get("x-ingress-path"):
+        raise HTTPException(
+            status_code=403,
+            detail="Settings can only be modified through Home Assistant Ingress.",
+        )
 
 
 class SettingsUpdate(BaseModel):
@@ -35,13 +44,15 @@ def get_settings() -> dict:
 
 
 @router.put("")
-def update_settings(payload: SettingsUpdate) -> dict:
+def update_settings(payload: SettingsUpdate, request: Request) -> dict:
+    _require_ingress_if_supervisor(request)
     updated = save_settings(payload.model_dump(exclude_unset=True))
     return updated.to_public_dict()
 
 
 @router.post("/test-ha")
-async def test_home_assistant() -> dict:
+async def test_home_assistant(request: Request) -> dict:
+    _require_ingress_if_supervisor(request)
     settings = load_settings()
     client = HomeAssistantClient(settings)
     return await client.test_connection()

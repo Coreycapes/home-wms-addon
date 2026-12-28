@@ -153,4 +153,9 @@ def save_settings(update: dict) -> AppSettings:
         json.dumps(new_settings.model_dump(), indent=2),
         encoding="utf-8",
     )
+    if os.name != "nt":
+        try:
+            os.chmod(settings_path, 0o600)
+        except Exception:
+            pass
     return new_settings

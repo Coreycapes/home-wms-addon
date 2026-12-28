@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+MAX_ZIP_UNCOMPRESSED_BYTES = 150 * 1024 * 1024  # 150 MB ZIP bomb cap
+MAX_SINGLE_IMAGE_BYTES = 15 * 1024 * 1024       # 15 MB per extracted image
 
 UNICODE_FRACTIONS: dict[str, str] = {
     "¼": "1/4",
@@ -556,9 +558,23 @@ def _save_zip_image(zf: zipfile.ZipFile, img_ref: str, images_dir: Path) -> str 
     if ext not in ALLOWED_IMAGE_EXTS:
         return None
 
-    data = zf.read(target)
-    if not data:
+    info = zf.getinfo(target)
+    if info.file_size > MAX_SINGLE_IMAGE_BYTES:
         return None
+
+    data = zf.read(target)
+    if not data or len(data) > MAX_SINGLE_IMAGE_BYTES:
+        return None
+
+    # Validate image header before persisting to disk
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as test_img:
+            test_img.verify()
+    except Exception:
+        return None
+
     images_dir.mkdir(parents=True, exist_ok=True)
     out_name = f"{uuid.uuid4().hex}{ext}"
     (images_dir / out_name).write_bytes(data)
@@ -577,6 +593,9 @@ def parse_recipe_keeper_upload(filename: str, content: bytes, images_dir: Path) 
     if ext in (".zip", ".rk"):
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                total_uncompressed = sum(info.file_size for info in zf.infolist())
+                if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
+                    raise ValueError("ZIP archive expands beyond the 150 MB safety limit.")
                 html_files = [n for n in zf.namelist() if n.lower().endswith((".html", ".htm"))]
                 json_files = [n for n in zf.namelist() if n.lower().endswith(".json")]
                 if html_files:
@@ -728,7 +747,10 @@ def match_recipe_ingredients_to_pantry(
                 if pname == cand_name:
                     matched = p
                     break
-                if len(pname) >= 3 and (pname in cand_name or cand_name in pname):
+                if len(pname) >= 3 and (
+                    re.search(rf"\b{re.escape(pname)}\b", cand_name)
+                    or (len(cand_name) >= 3 and re.search(rf"\b{re.escape(cand_name)}\b", pname))
+                ):
                     score = 0.85
                     if score > best_score:
                         best_score = score

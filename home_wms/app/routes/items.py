@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.config import load_settings
@@ -294,13 +294,119 @@ def _create_item_internal(conn, payload: ItemCreate) -> dict:
     return result
 
 
+def _enrich_items_bulk(conn, rows, zone_map: dict[int, str], today: date) -> list[dict]:
+    """Enrich many items using only 2 bulk SQL queries (eliminates N+1 slowdown)."""
+    if not rows:
+        return []
+    lots_by_item: dict[int, list[dict]] = {}
+    for lr in conn.execute(
+        """
+        SELECT * FROM stock_lots
+        WHERE status != 'consumed'
+        ORDER BY COALESCE(opened_expiry_date, expiry_date, '9999-12-31') ASC, id DESC
+        """
+    ).fetchall():
+        ld = dict(lr)
+        lots_by_item.setdefault(int(ld["item_id"]), []).append(ld)
+
+    latest_price_by_item: dict[int, dict] = {}
+    for pr in conn.execute(
+        """
+        SELECT p.item_id, p.price, p.unit_price, p.store, p.purchased_at
+        FROM price_history p
+        INNER JOIN (
+            SELECT item_id, MAX(id) AS max_id
+            FROM price_history
+            WHERE (item_id, purchased_at) IN (
+                SELECT item_id, MAX(purchased_at) FROM price_history GROUP BY item_id
+            )
+            GROUP BY item_id
+        ) latest ON latest.max_id = p.id
+        """
+    ).fetchall():
+        latest_price_by_item[int(pr["item_id"])] = {
+            "price": pr["price"],
+            "unit_price": pr["unit_price"],
+            "store": pr["store"],
+            "purchased_at": pr["purchased_at"],
+        }
+
+    out: list[dict] = []
+    for row in rows:
+        item = dict(row)
+        iid = int(item["id"])
+        item["auto_restock"] = bool(item["auto_restock"])
+        item["zone_name"] = zone_map.get(item["zone_id"], "") if item["zone_id"] else ""
+
+        lots: list[dict] = []
+        total_qty = 0.0
+        opened_count = 0
+        leftover_count = 0
+        earliest_expiry: Optional[str] = None
+        latest_date_made: Optional[str] = None
+
+        for ld in lots_by_item.get(iid, []):
+            ld = dict(ld)
+            ld["is_leftover"] = bool(ld["is_leftover"])
+            ld["zone_name"] = zone_map.get(ld["zone_id"], item["zone_name"]) if ld["zone_id"] else item["zone_name"]
+            if ld.get("date_made") and (latest_date_made is None or ld["date_made"] > latest_date_made):
+                latest_date_made = ld["date_made"]
+            eff = _effective_expiry(ld)
+            ld["effective_expiry"] = eff
+            if eff:
+                try:
+                    ld["days_left"] = (date.fromisoformat(eff[:10]) - today).days
+                except Exception:
+                    ld["days_left"] = None
+                if earliest_expiry is None or eff < earliest_expiry:
+                    earliest_expiry = eff
+            else:
+                ld["days_left"] = None
+            total_qty += float(ld["quantity"] or 0)
+            if ld["status"] == "opened":
+                opened_count += 1
+            if ld["is_leftover"]:
+                leftover_count += 1
+            lots.append(ld)
+
+        days_left = None
+        if earliest_expiry:
+            try:
+                days_left = (date.fromisoformat(earliest_expiry[:10]) - today).days
+            except Exception:
+                days_left = None
+
+        par = float(item["par_level"] or 0)
+        is_low = par > 0 and total_qty < par
+        stock_pct = int(min(100, round((total_qty / max(par, 1)) * 100))) if par > 0 else (100 if total_qty > 0 else 0)
+
+        item.update(
+            {
+                "total_qty": round(total_qty, 2),
+                "lot_count": len(lots),
+                "opened_count": opened_count,
+                "leftover_count": leftover_count,
+                "earliest_expiry": earliest_expiry,
+                "latest_date_made": latest_date_made,
+                "days_left": days_left,
+                "is_low": is_low,
+                "is_expiring": days_left is not None and days_left <= 4,
+                "stock_pct": stock_pct,
+                "lots": lots,
+                "latest_price": latest_price_by_item.get(iid),
+            }
+        )
+        out.append(item)
+    return out
+
+
 @router.get("/dashboard")
-async def get_dashboard() -> dict:
+async def get_dashboard(background_tasks: BackgroundTasks) -> dict:
     with db_session() as conn:
         zone_map = _load_zone_map(conn)
         today = date.today()
         rows = conn.execute("SELECT * FROM items ORDER BY name ASC").fetchall()
-        enriched = [_enrich_item(conn, r, zone_map, today) for r in rows]
+        enriched = _enrich_items_bulk(conn, rows, zone_map, today)
 
         low_items = [i for i in enriched if i["is_low"]]
         expiring_items = [i for i in enriched if i["is_expiring"]]
@@ -310,11 +416,12 @@ async def get_dashboard() -> dict:
             "SELECT COUNT(*) FROM grocery_queue WHERE status = 'pending'"
         ).fetchone()[0]
 
-    # Best-effort publish sensor updates to Home Assistant
+    # Publish HA sensors in the background so dashboard loads never wait on HA HTTP
     settings = load_settings()
     if settings.ha_configured():
         client = HomeAssistantClient(settings)
-        await client.publish_sensors(
+        background_tasks.add_task(
+            client.publish_sensors,
             len(low_items),
             len(expiring_items),
             [i["name"] for i in low_items],
@@ -359,7 +466,7 @@ def list_items(
 
         sql = "SELECT * FROM items ORDER BY updated_at DESC, name ASC"
         rows = conn.execute(sql).fetchall()
-        items = [_enrich_item(conn, r, zone_map, today) for r in rows]
+        items = _enrich_items_bulk(conn, rows, zone_map, today)
 
         if q:
             ql = q.strip().lower()

@@ -62,6 +62,31 @@
     return esc(str).replace(/'/g, "&#39;");
   }
 
+  // Delegated click handler for safe data-* actions (no inline JS string escaping / apostrophe bugs)
+  document.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("[data-action]");
+    if (!btn) return;
+    const act = btn.dataset.action;
+    if (act === "show-bin-label") {
+      window._showBinLabel(Number(btn.dataset.zoneId), btn.dataset.name || "", btn.dataset.code || "");
+    } else if (act === "show-lot-label") {
+      window._showLotLabel(Number(btn.dataset.lotId), btn.dataset.title || "", btn.dataset.code || "");
+    } else if (act === "jump-create-item") {
+      window._jumpToCreateItem(btn.dataset.name || "");
+    } else if (act === "add-missing") {
+      window._addMissing(btn.dataset.name || "");
+    }
+  });
+
+  // Debounce helper for search inputs
+  function debounce(fn, ms = 200) {
+    let t = null;
+    return (...args) => {
+      clearTimeout(t);
+      t = setTimeout(() => fn(...args), ms);
+    };
+  }
+
   function sizeBadge(size) {
     return size ? `<span class="size-tag">${esc(size)}</span>` : "";
   }
@@ -363,7 +388,7 @@
                 <div class="muted">${node.active_lot_count} lot(s) · Code: <code>${esc(node.short_code)}</code></div>
               </div>
               <div class="row-actions">
-                <button class="btn btn-outline btn-sm" style="width:auto;" onclick="window._showBinLabel(${node.id}, '${jsEsc(node.name)}', '${esc(node.short_code)}')">Bin QR</button>
+                <button class="btn btn-outline btn-sm" style="width:auto;" data-action="show-bin-label" data-zone-id="${node.id}" data-name="${esc(node.name)}" data-code="${esc(node.short_code)}">Bin QR</button>
               </div>
             </div>`;
           for (const ch of node.children || []) html += renderNode(ch, true);
@@ -500,9 +525,10 @@
     }
   }
 
+  const debouncedLoadPantry = debounce(() => loadPantry(), 200);
   document.getElementById("pantry-search").addEventListener("input", (e) => {
     state.searchQuery = e.target.value.trim();
-    loadPantry();
+    debouncedLoadPantry();
   });
   document.getElementById("pantry-zone-select").addEventListener("change", (e) => {
     state.currentZoneId = e.target.value;
@@ -537,7 +563,7 @@
               <div class="muted">${esc(l.status)}${l.date_made ? ` · Made ${esc(l.date_made.slice(0, 10))}` : ""}${l.effective_expiry ? ` · Exp ${esc(l.effective_expiry.slice(0, 10))}` : ""}${l.notes ? ` · ${esc(l.notes)}` : ""}</div>
             </div>
             <div class="row-actions">
-              <button class="btn btn-outline btn-sm" style="width:auto;" onclick="window._showLotLabel(${l.id}, '${jsEsc(fullLabel)}', '${esc(l.short_code)}')">QR</button>
+              <button class="btn btn-outline btn-sm" style="width:auto;" data-action="show-lot-label" data-lot-id="${l.id}" data-title="${esc(fullLabel)}" data-code="${esc(l.short_code)}">QR</button>
               <button class="btn btn-amber btn-sm" onclick="window._quickLotAction('${esc(l.short_code)}','open',${item.id})">Open</button>
               <button class="btn btn-green btn-sm" onclick="window._quickLotAction('${esc(l.short_code)}','consume',${item.id})">-1</button>
             </div>
@@ -897,7 +923,7 @@
     if (val) lookupUPC(val);
   });
 
-  // Camera Scanners
+  // Camera Scanners + Automatic Native Photo-Scan Fallback (works on plain HTTP & Ingress WebViews!)
   function stopScanner(kind) {
     const ref = kind === "qr" ? state.qrScanner : state.upcScanner;
     if (ref) {
@@ -910,10 +936,59 @@
     if (box) box.classList.add("hidden");
   }
 
+  function triggerPhotoScan(kind) {
+    const input = document.getElementById(kind === "qr" ? "qr-photo-input" : "upc-photo-input");
+    if (input) {
+      input.value = "";
+      input.click();
+    }
+  }
+
+  async function decodeBarcodeFile(file, onDecoded) {
+    if (!file) return;
+    showToast("Scanning photo for barcode/QR…");
+    // 1. Try browser-native BarcodeDetector first when supported
+    if ("BarcodeDetector" in window) {
+      try {
+        const bitmap = await createImageBitmap(file);
+        const detector = new BarcodeDetector({
+          formats: ["qr_code", "ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39"],
+        });
+        const detected = await detector.detect(bitmap);
+        if (detected && detected.length && detected[0].rawValue) {
+          onDecoded(detected[0].rawValue);
+          return;
+        }
+      } catch (e) {
+        // Fall through to server decoder
+      }
+    }
+    // 2. Server-side zxing-cpp decoder (works reliably over HTTP and HA Ingress!)
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await apiFetch("api/scan/decode-image", { method: "POST", body: fd });
+      if (res && res.found && res.text) {
+        onDecoded(res.text);
+      } else {
+        showToast((res && res.message) || "No barcode or QR code detected in that photo.");
+      }
+    } catch (err) {
+      showToast(`Photo scan failed: ${err.message}`);
+    }
+  }
+
   function startScanner(kind, onDecoded) {
     const box = document.getElementById(kind === "qr" ? "qr-camera-box" : "upc-camera-box");
-    if (typeof Html5Qrcode === "undefined") {
-      showToast("Camera library unavailable offline — use the text box instead.");
+    const canStream = Boolean(
+      window.isSecureContext &&
+      navigator.mediaDevices &&
+      typeof navigator.mediaDevices.getUserMedia === "function" &&
+      typeof Html5Qrcode !== "undefined"
+    );
+    if (!canStream) {
+      showToast("Opening camera photo scanner (live stream requires HTTPS)…");
+      triggerPhotoScan(kind);
       return;
     }
     box.classList.remove("hidden");
@@ -928,26 +1003,35 @@
         onDecoded(decodedText);
       },
       () => {}
-    ).catch((err) => {
+    ).catch(() => {
       box.classList.add("hidden");
-      showToast(`Camera unavailable: ${err}`);
+      showToast("Live camera blocked — opening camera photo scanner instead.");
+      triggerPhotoScan(kind);
     });
   }
 
-  document.getElementById("upc-camera-btn").addEventListener("click", () => {
-    startScanner("upc", (text) => {
-      document.getElementById("upc-input").value = text;
-      lookupUPC(text);
-    });
+  function handleUpcDecoded(text) {
+    document.getElementById("upc-input").value = text;
+    lookupUPC(text);
+  }
+
+  function handleQrDecoded(text) {
+    const m = text.match(/\/([cb])\/([A-Za-z0-9]+)/);
+    const code = m ? m[2].toUpperCase() : text.trim().toUpperCase();
+    document.getElementById("scan-code-input").value = code;
+    performScan(code);
+  }
+
+  document.getElementById("upc-camera-btn").addEventListener("click", () => startScanner("upc", handleUpcDecoded));
+  document.getElementById("upc-photo-btn")?.addEventListener("click", () => triggerPhotoScan("upc"));
+  document.getElementById("upc-photo-input")?.addEventListener("change", (e) => {
+    decodeBarcodeFile(e.target.files && e.target.files[0], handleUpcDecoded);
   });
 
-  document.getElementById("qr-camera-btn").addEventListener("click", () => {
-    startScanner("qr", (text) => {
-      const m = text.match(/\/([cb])\/([A-Za-z0-9]+)/);
-      const code = m ? m[2].toUpperCase() : text.trim().toUpperCase();
-      document.getElementById("scan-code-input").value = code;
-      performScan(code);
-    });
+  document.getElementById("qr-camera-btn").addEventListener("click", () => startScanner("qr", handleQrDecoded));
+  document.getElementById("qr-photo-btn")?.addEventListener("click", () => triggerPhotoScan("qr"));
+  document.getElementById("qr-photo-input")?.addEventListener("change", (e) => {
+    decodeBarcodeFile(e.target.files && e.target.files[0], handleQrDecoded);
   });
 
   // Scan QR resolution + live Search-or-Create
@@ -974,7 +1058,7 @@
       const data = await apiFetch(`api/scan/${encodeURIComponent(code)}`);
       renderScanDetail(data);
     } catch (e) {
-      el.innerHTML = `<div class="empty-state"><strong>Not Found</strong><p class="mt-6">${esc(e.message)}</p><button type="button" class="create-banner-btn mt-12" onclick="window._jumpToCreateItem('${jsEsc(code)}')">+ Create "${esc(code)}" as a new item</button></div>`;
+      el.innerHTML = `<div class="empty-state"><strong>Not Found</strong><p class="mt-6">${esc(e.message)}</p><button type="button" class="create-banner-btn mt-12" data-action="jump-create-item" data-name="${esc(code)}">+ Create "${esc(code)}" as a new item</button></div>`;
     }
   }
 
@@ -1019,7 +1103,7 @@
           <button class="btn btn-amber btn-lg" onclick="window._scanAct('${esc(lot.short_code)}','open')">Mark Opened</button>
           <button class="btn btn-green btn-lg" onclick="window._scanAct('${esc(lot.short_code)}','consume')">Consumed (-1)</button>
           ${recipeBtn}
-          <button class="btn btn-outline" onclick="window._showLotLabel(${lot.id}, '${jsEsc(fullLabel)}', '${esc(lot.short_code)}')">View 14×40 mm QR Label</button>
+          <button class="btn btn-outline" data-action="show-lot-label" data-lot-id="${lot.id}" data-title="${esc(fullLabel)}" data-code="${esc(lot.short_code)}">View 14×40 mm QR Label</button>
         </div>
       </div>`;
   }
@@ -1193,9 +1277,10 @@
     }
   }
 
+  const debouncedLoadRecipes = debounce(() => loadRecipesTab(), 200);
   document.getElementById("recipe-search").addEventListener("input", (e) => {
     state.recipeSearch = e.target.value.trim();
-    loadRecipesTab();
+    debouncedLoadRecipes();
   });
   document.querySelectorAll("#recipe-filter-chips .chip").forEach((chip) => {
     chip.addEventListener("click", () => {
@@ -1557,7 +1642,7 @@
           <p class="muted mt-6">${esc(m.quick_steps || "")}</p>
           ${(m.missing_ingredients || []).length
             ? `<div class="row-actions mt-8">${m.missing_ingredients.map((mi) =>
-                `<button class="missing-pill" onclick="window._addMissing('${jsEsc(mi)}')">+ Keep: ${esc(mi)}</button>`
+                `<button class="missing-pill" data-action="add-missing" data-name="${esc(mi)}">+ Keep: ${esc(mi)}</button>`
               ).join("")}</div>`
             : `<span class="badge b-green mt-8">You have everything!</span>`}
         </div>`).join("");
@@ -1722,7 +1807,7 @@
   });
 
   async function refreshAll() {
-    await Promise.all([loadZones(), loadSources(), loadRecipesBrief(), loadPantry(), loadSettings(), refreshAllItemsCache()]);
+    await Promise.all([loadZones(), loadSources(), loadRecipesBrief(), loadPantry(), loadSettings()]);
   }
 
   // Dark / Light / Auto Theme Controller

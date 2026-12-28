@@ -192,6 +192,49 @@ def create_book(payload: BookCreate) -> dict:
         return data
 
 
+def _load_recipes_bulk(conn, rows, pantry=None) -> list[dict]:
+    """Load multiple recipes with books, ingredients, and steps in 3 bulk queries (no N+1)."""
+    if not rows:
+        return []
+    pantry_list = pantry if pantry is not None else load_active_pantry_summary(conn)
+    book_rows = conn.execute("SELECT id, name FROM recipe_books").fetchall()
+    book_map = {int(b["id"]): b["name"] for b in book_rows}
+
+    recipe_ids = [int(r["id"]) for r in rows]
+    placeholders = ",".join("?" for _ in recipe_ids)
+    ing_by_rec: dict[int, list[dict]] = {rid: [] for rid in recipe_ids}
+    for ir in conn.execute(
+        f"SELECT * FROM recipe_ingredients WHERE recipe_id IN ({placeholders}) ORDER BY recipe_id ASC, position ASC, id ASC",
+        recipe_ids,
+    ).fetchall():
+        ing_by_rec[int(ir["recipe_id"])].append(dict(ir))
+
+    steps_by_rec: dict[int, list[dict]] = {rid: [] for rid in recipe_ids}
+    for sr in conn.execute(
+        f"SELECT * FROM recipe_steps WHERE recipe_id IN ({placeholders}) ORDER BY recipe_id ASC, position ASC, id ASC",
+        recipe_ids,
+    ).fetchall():
+        steps_by_rec[int(sr["recipe_id"])].append(dict(sr))
+
+    out: list[dict] = []
+    for row in rows:
+        rec = dict(row)
+        rid = int(rec["id"])
+        rec["is_favorite"] = bool(rec["is_favorite"])
+        rec["book_name"] = book_map.get(int(rec["book_id"]), "")
+        rec["image_url"] = f"api/recipes/images/{rec['image_filename']}" if rec.get("image_filename") else None
+        ingredients, in_pantry, total_ing = match_recipe_ingredients_to_pantry(
+            conn, ing_by_rec.get(rid, []), pantry_items=pantry_list
+        )
+        rec["ingredients"] = ingredients
+        rec["steps"] = steps_by_rec.get(rid, [])
+        rec["in_pantry_count"] = in_pantry
+        rec["total_ingredients"] = total_ing
+        rec["match_pct"] = int(round((in_pantry / total_ing) * 100)) if total_ing > 0 else 0
+        out.append(rec)
+    return out
+
+
 @router.delete("/books/{book_id}")
 def delete_book(book_id: int) -> dict:
     with db_session() as conn:
@@ -201,7 +244,23 @@ def delete_book(book_id: int) -> dict:
         existing = conn.execute("SELECT id FROM recipe_books WHERE id = ?", (book_id,)).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="Recipe book not found.")
+        img_rows = conn.execute(
+            "SELECT DISTINCT image_filename FROM recipes WHERE book_id = ? AND image_filename IS NOT NULL",
+            (book_id,),
+        ).fetchall()
+        img_names = [r["image_filename"] for r in img_rows if r["image_filename"]]
         conn.execute("DELETE FROM recipe_books WHERE id = ?", (book_id,))
+        for img_name in img_names:
+            still_used = conn.execute(
+                "SELECT 1 FROM recipes WHERE image_filename = ? LIMIT 1", (img_name,)
+            ).fetchone()
+            if not still_used:
+                img_path = get_recipe_images_dir() / Path(img_name).name
+                if img_path.is_file():
+                    try:
+                        img_path.unlink()
+                    except Exception:
+                        pass
         return {"deleted": True, "id": book_id}
 
 
@@ -285,12 +344,12 @@ def list_recipes(
         sql += " ORDER BY is_favorite DESC, updated_at DESC, title ASC"
 
         rows = conn.execute(sql, params).fetchall()
+        loaded = _load_recipes_bulk(conn, rows, pantry=pantry)
         results: list[dict] = []
         ql = q.strip().lower() if q else ""
         cl = category.strip().lower() if category else ""
 
-        for r in rows:
-            full = _load_full_recipe(conn, r, pantry=pantry)
+        for full in loaded:
             if cl and cl not in (full.get("category") or "").lower() and cl not in (full.get("course") or "").lower():
                 continue
             if ql:
@@ -357,13 +416,18 @@ def create_recipe(payload: RecipeCreate) -> dict:
         return _load_full_recipe(conn, row)
 
 
+MAX_RECIPE_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+
+
 @router.post("/import/recipe-keeper", status_code=201)
 async def import_recipe_keeper(
     file: UploadFile = File(...),
     book_id: Optional[int] = Form(default=None),
     new_book_name: Optional[str] = Form(default=None),
 ) -> dict:
-    content = await file.read()
+    content = await file.read(MAX_RECIPE_UPLOAD_BYTES + 1)
+    if len(content) > MAX_RECIPE_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded archive is too large (max 50 MB).")
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 

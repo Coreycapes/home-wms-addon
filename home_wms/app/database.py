@@ -229,6 +229,9 @@ def init_db() -> None:
                 is_homemade INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
+
+            CREATE INDEX IF NOT EXISTS idx_items_name_lower ON items(LOWER(name));
+            CREATE INDEX IF NOT EXISTS idx_lots_expiry ON stock_lots(expiry_date);
             """
         )
 

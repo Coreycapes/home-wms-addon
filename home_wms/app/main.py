@@ -6,7 +6,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -29,14 +28,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 # Register API routers
 app.include_router(zones.router)
 app.include_router(sources.router)
@@ -52,7 +43,7 @@ app.include_router(settings.router)
 
 @app.get("/api/health")
 def health_check() -> dict:
-    return {"status": "ok", "app": "Home WMS", "version": "0.2.4"}
+    return {"status": "ok", "app": "Home WMS", "version": app.version}
 
 
 if STATIC_DIR.exists():

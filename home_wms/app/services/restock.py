@@ -6,7 +6,7 @@ import sqlite3
 from typing import Any
 
 from app.config import load_settings
-from app.database import utc_now_iso
+from app.database import db_session, utc_now_iso
 from app.services.ha_client import HomeAssistantClient
 
 
@@ -37,15 +37,11 @@ def get_item_active_qty(conn: sqlite3.Connection, item_id: int) -> float:
     return float(row["total"]) if row else 0.0
 
 
-async def evaluate_item_restock(
-    conn: sqlite3.Connection,
-    item_id: int,
-    ha_client: HomeAssistantClient | None = None,
-) -> dict[str, Any]:
-    """Check if an item fell below par_level; if so queue & optionally sync to HA/Keep."""
+def queue_item_restock_local(conn: sqlite3.Connection, item_id: int) -> dict[str, Any]:
+    """Check if an item fell below par_level and queue locally without holding DB locks during HTTP."""
     item = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
     if not item:
-        return {"triggered": False, "grocery_entry_id": None, "ha_synced": False}
+        return {"triggered": False, "grocery_entry_id": None, "ha_synced": False, "needs_sync": False}
 
     total_qty = get_item_active_qty(conn, item_id)
     par_level = float(item["par_level"]) if item["par_level"] is not None else 0.0
@@ -61,6 +57,7 @@ async def evaluate_item_restock(
             "restock_qty": restock_qty,
             "grocery_entry_id": None,
             "ha_synced": False,
+            "needs_sync": False,
         }
 
     # Avoid duplicate pending entries for the same item
@@ -86,6 +83,7 @@ async def evaluate_item_restock(
             "par_level": par_level,
             "grocery_entry_id": entry_id,
             "ha_synced": already_synced,
+            "needs_sync": False,
             "message": f"{item['name']} is already on your grocery list.",
         }
 
@@ -100,47 +98,80 @@ async def evaluate_item_restock(
         (item_id, item["name"], item_size, restock_qty, item["unit"], target_entity, now),
     )
     entry_id = int(cur.lastrowid)
-
-    ha_synced = False
-    sync_msg = f"Added {item['name']} to your local grocery queue."
-
-    client = ha_client or HomeAssistantClient(settings)
-    if settings.auto_sync_ha and target_entity and client.configured:
-        label = format_grocery_label(item["name"], restock_qty, item["unit"], item_size)
-        try:
-            res = await client.add_todo_item(target_entity, label)
-            ha_synced = True
-            conn.execute(
-                """
-                UPDATE grocery_queue
-                SET ha_synced = 1, ha_todo_entity = ?, synced_at = ?, last_error = NULL
-                WHERE id = ?
-                """,
-                (target_entity, utc_now_iso(), entry_id),
-            )
-            if res.get("duplicate"):
-                sync_msg = f"{item['name']} is already on {target_entity}."
-            else:
-                sync_msg = f"Added '{label}' to {target_entity}."
-        except Exception as exc:
-            conn.execute(
-                "UPDATE grocery_queue SET last_error = ? WHERE id = ?",
-                (str(exc), entry_id),
-            )
-            sync_msg = f"Queued {item['name']} locally (HA sync failed: {exc})."
+    label = format_grocery_label(item["name"], restock_qty, item["unit"], item_size)
 
     return {
         "triggered": True,
         "total_qty": total_qty,
         "par_level": par_level,
         "grocery_entry_id": entry_id,
-        "ha_synced": ha_synced,
-        "message": sync_msg,
+        "ha_synced": False,
+        "needs_sync": bool(settings.auto_sync_ha and target_entity),
+        "target_entity": target_entity,
+        "label": label,
+        "item_name": item["name"],
+        "message": f"Added {item['name']} to your local grocery queue.",
     }
 
 
-async def sync_pending_grocery_queue(
+async def sync_single_restock_entry(
+    restock_info: dict[str, Any],
+    ha_client: HomeAssistantClient | None = None,
+) -> dict[str, Any]:
+    """Push a committed grocery_queue row to Home Assistant outside any SQLite transaction."""
+    if not restock_info.get("triggered") or not restock_info.get("needs_sync"):
+        restock_info.pop("needs_sync", None)
+        return restock_info
+
+    settings = load_settings()
+    target_entity = restock_info.get("target_entity") or settings.ha_todo_entity
+    entry_id = restock_info["grocery_entry_id"]
+    label = restock_info["label"]
+    item_name = restock_info["item_name"]
+
+    client = ha_client or HomeAssistantClient(settings)
+    if target_entity and client.configured:
+        try:
+            res = await client.add_todo_item(target_entity, label)
+            with db_session() as conn:
+                conn.execute(
+                    """
+                    UPDATE grocery_queue
+                    SET ha_synced = 1, ha_todo_entity = ?, synced_at = ?, last_error = NULL
+                    WHERE id = ?
+                    """,
+                    (target_entity, utc_now_iso(), entry_id),
+                )
+            restock_info["ha_synced"] = True
+            restock_info["message"] = (
+                f"{item_name} is already on {target_entity}."
+                if res.get("duplicate")
+                else f"Added '{label}' to {target_entity}."
+            )
+        except Exception as exc:
+            with db_session() as conn:
+                conn.execute(
+                    "UPDATE grocery_queue SET last_error = ? WHERE id = ?",
+                    (str(exc), entry_id),
+                )
+            restock_info["message"] = f"Queued {item_name} locally (HA sync failed: {exc})."
+
+    restock_info.pop("needs_sync", None)
+    return restock_info
+
+
+async def evaluate_item_restock(
     conn: sqlite3.Connection,
+    item_id: int,
+    ha_client: HomeAssistantClient | None = None,
+) -> dict[str, Any]:
+    info = queue_item_restock_local(conn, item_id)
+    if info.get("triggered") and info.get("needs_sync"):
+        conn.commit()
+    return await sync_single_restock_entry(info, ha_client=ha_client)
+
+
+async def sync_pending_grocery_queue(
     ha_client: HomeAssistantClient | None = None,
 ) -> dict[str, Any]:
     settings = load_settings()
@@ -164,9 +195,13 @@ async def sync_pending_grocery_queue(
             "message": "Select a Home Assistant todo list (e.g., Google Keep) in Settings first.",
         }
 
-    pending = conn.execute(
-        "SELECT * FROM grocery_queue WHERE status = 'pending' AND ha_synced = 0 ORDER BY id ASC"
-    ).fetchall()
+    with db_session() as conn:
+        pending = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM grocery_queue WHERE status = 'pending' AND ha_synced = 0 ORDER BY id ASC"
+            ).fetchall()
+        ]
 
     synced_count = 0
     duplicate_count = 0
@@ -174,17 +209,18 @@ async def sync_pending_grocery_queue(
     errors: list[str] = []
 
     for row in pending:
-        label = format_grocery_label(row["item_name"], row["quantity"], row["unit"], row["package_size"])
+        label = format_grocery_label(row["item_name"], row["quantity"], row["unit"], row.get("package_size"))
         try:
             res = await client.add_todo_item(target_entity, label)
-            conn.execute(
-                """
-                UPDATE grocery_queue
-                SET ha_synced = 1, ha_todo_entity = ?, synced_at = ?, last_error = NULL
-                WHERE id = ?
-                """,
-                (target_entity, utc_now_iso(), row["id"]),
-            )
+            with db_session() as conn:
+                conn.execute(
+                    """
+                    UPDATE grocery_queue
+                    SET ha_synced = 1, ha_todo_entity = ?, synced_at = ?, last_error = NULL
+                    WHERE id = ?
+                    """,
+                    (target_entity, utc_now_iso(), row["id"]),
+                )
             if res.get("duplicate"):
                 duplicate_count += 1
             else:
@@ -192,10 +228,11 @@ async def sync_pending_grocery_queue(
         except Exception as exc:
             error_count += 1
             errors.append(f"{row['item_name']}: {exc}")
-            conn.execute(
-                "UPDATE grocery_queue SET last_error = ? WHERE id = ?",
-                (str(exc), row["id"]),
-            )
+            with db_session() as conn:
+                conn.execute(
+                    "UPDATE grocery_queue SET last_error = ? WHERE id = ?",
+                    (str(exc), row["id"]),
+                )
 
     return {
         "ok": error_count == 0,
