@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api", tags=["items"])
 
 class ItemCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=160)
+    package_size: Optional[str] = None
     category: str = "Pantry"
     barcode: Optional[str] = None
     zone_id: Optional[int] = None
@@ -40,6 +41,7 @@ class ItemCreate(BaseModel):
 
 class ItemUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    package_size: Optional[str] = None
     category: Optional[str] = None
     barcode: Optional[str] = None
     zone_id: Optional[int] = None
@@ -75,6 +77,7 @@ class PriceCreate(BaseModel):
 
 class BatchItemEntry(BaseModel):
     name: str = Field(..., min_length=1, max_length=160)
+    package_size: Optional[str] = None
     category: str = "Pantry"
     zone_id: Optional[int] = None
     suggested_zone: Optional[str] = None
@@ -205,13 +208,14 @@ def _create_item_internal(conn, payload: ItemCreate) -> dict:
     cur = conn.execute(
         """
         INSERT INTO items (
-            name, category, barcode, zone_id, unit, par_level, restock_qty,
+            name, package_size, category, barcode, zone_id, unit, par_level, restock_qty,
             default_shelf_life_days, open_shelf_life_days, auto_restock,
             preferred_store, image_url, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             payload.name.strip(),
+            (payload.package_size or "").strip() or None,
             payload.category or "Pantry",
             (payload.barcode or "").strip() or None,
             zone_id,
@@ -344,6 +348,7 @@ def list_items(
                 i
                 for i in items
                 if ql in i["name"].lower()
+                or ql in (i.get("package_size") or "").lower()
                 or ql in (i.get("category") or "").lower()
                 or ql in (i.get("barcode") or "").lower()
                 or ql in (i.get("zone_name") or "").lower()
@@ -380,10 +385,11 @@ def batch_import_items(payload: BatchImportPayload) -> dict:
     with db_session() as conn:
         for entry in payload.items:
             zone_id = entry.zone_id or _resolve_zone_by_name(conn, entry.suggested_zone) or _resolve_zone_by_name(conn, entry.category)
-            # Reuse existing item with matching exact name (case-insensitive) when present
+            # Reuse existing item with matching exact name + package_size (case-insensitive) when present
+            clean_size = (entry.package_size or "").strip()
             existing = conn.execute(
-                "SELECT * FROM items WHERE LOWER(name) = LOWER(?) LIMIT 1",
-                (entry.name.strip(),),
+                "SELECT * FROM items WHERE LOWER(name) = LOWER(?) AND LOWER(COALESCE(package_size, '')) = LOWER(?) LIMIT 1",
+                (entry.name.strip(), clean_size),
             ).fetchone()
             now = utc_now_iso()
             purchased = payload.purchased_at or today_iso()
@@ -419,6 +425,7 @@ def batch_import_items(payload: BatchImportPayload) -> dict:
             else:
                 item_payload = ItemCreate(
                     name=entry.name,
+                    package_size=entry.package_size,
                     category=entry.category or entry.suggested_zone or "Pantry",
                     barcode=entry.barcode,
                     zone_id=zone_id,
@@ -466,6 +473,8 @@ def update_item(item_id: int, payload: ItemUpdate) -> dict:
         if not existing:
             raise HTTPException(status_code=404, detail="Item not found.")
         data = payload.model_dump(exclude_unset=True)
+        if "package_size" in data:
+            data["package_size"] = (data["package_size"] or "").strip() or None
         if "auto_restock" in data and data["auto_restock"] is not None:
             data["auto_restock"] = 1 if data["auto_restock"] else 0
         if not data:

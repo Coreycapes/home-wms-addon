@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import secrets
 import sqlite3
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Iterator
@@ -74,6 +75,7 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
+                package_size TEXT,
                 category TEXT NOT NULL DEFAULT 'Pantry',
                 barcode TEXT,
                 zone_id INTEGER REFERENCES zones(id) ON DELETE SET NULL,
@@ -127,6 +129,7 @@ def init_db() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 item_id INTEGER REFERENCES items(id) ON DELETE SET NULL,
                 item_name TEXT NOT NULL,
+                package_size TEXT,
                 quantity REAL NOT NULL DEFAULT 1,
                 unit TEXT NOT NULL DEFAULT 'pcs',
                 status TEXT NOT NULL DEFAULT 'pending',
@@ -147,8 +150,101 @@ def init_db() -> None:
                 created_at TEXT NOT NULL,
                 undone INTEGER NOT NULL DEFAULT 0
             );
+
+            CREATE TABLE IF NOT EXISTS recipe_books (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                uid TEXT UNIQUE NOT NULL,
+                name TEXT NOT NULL,
+                description TEXT,
+                owner_name TEXT NOT NULL DEFAULT 'Me',
+                visibility TEXT NOT NULL DEFAULT 'private',
+                share_token TEXT UNIQUE NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS recipes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                uid TEXT UNIQUE NOT NULL,
+                book_id INTEGER NOT NULL REFERENCES recipe_books(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                description TEXT,
+                course TEXT,
+                category TEXT,
+                cuisine TEXT,
+                servings TEXT,
+                prep_time TEXT,
+                cook_time TEXT,
+                total_time TEXT,
+                rating REAL,
+                source TEXT,
+                notes TEXT,
+                nutrition TEXT,
+                image_filename TEXT,
+                import_source TEXT NOT NULL DEFAULT 'manual',
+                external_id TEXT,
+                is_favorite INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_recipes_book ON recipes(book_id);
+            CREATE INDEX IF NOT EXISTS idx_recipes_title ON recipes(title);
+
+            CREATE TABLE IF NOT EXISTS recipe_ingredients (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL DEFAULT 0,
+                raw_text TEXT NOT NULL,
+                quantity REAL,
+                unit TEXT,
+                item_name TEXT,
+                group_name TEXT,
+                linked_item_id INTEGER REFERENCES items(id) ON DELETE SET NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_recipe_ing_recipe ON recipe_ingredients(recipe_id);
+
+            CREATE TABLE IF NOT EXISTS recipe_steps (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL DEFAULT 0,
+                instruction TEXT NOT NULL,
+                group_name TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_recipe_steps_recipe ON recipe_steps(recipe_id);
+
+            CREATE TABLE IF NOT EXISTS recipe_book_shares (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                book_id INTEGER NOT NULL REFERENCES recipe_books(id) ON DELETE CASCADE,
+                friend_name TEXT,
+                friend_label TEXT,
+                permission TEXT NOT NULL DEFAULT 'view',
+                share_code TEXT UNIQUE NOT NULL,
+                active INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
             """
         )
+
+        # Idempotent column migrations for existing live databases
+        def ensure_column(table: str, column: str, definition: str) -> None:
+            cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            if column not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+        ensure_column("items", "package_size", "TEXT")
+        ensure_column("grocery_queue", "package_size", "TEXT")
+
+        # Seed default private recipe book on first run
+        book_count = conn.execute("SELECT COUNT(*) FROM recipe_books").fetchone()[0]
+        if book_count == 0:
+            now = utc_now_iso()
+            conn.execute(
+                """
+                INSERT INTO recipe_books (uid, name, description, owner_name, visibility, share_token, created_at, updated_at)
+                VALUES (?, 'My Recipes', 'Personal recipe book & Recipe Keeper Pro imports', 'Me', 'private', ?, ?, ?)
+                """,
+                (uuid.uuid4().hex, secrets.token_urlsafe(18), now, now),
+            )
 
         # Seed default starter zones & nested bins on first run
         count = conn.execute("SELECT COUNT(*) FROM zones").fetchone()[0]

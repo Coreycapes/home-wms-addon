@@ -1,11 +1,16 @@
-/* Home WMS — Mobile-first Material You Frontend (Ingress-safe relative paths) */
+/* Home WMS v0.2.0 — Mobile-first Material You Frontend (Ingress-safe relative paths) */
 (() => {
   const state = {
     zones: [],
     zoneTree: [],
+    allItems: [],
     currentFilter: "",
     currentZoneId: "",
     searchQuery: "",
+    recipeBooks: [],
+    currentBookId: "",
+    recipeFilter: "",
+    recipeSearch: "",
     lastUndoId: null,
     toastTimer: null,
     qrScanner: null,
@@ -49,6 +54,14 @@
     const div = document.createElement("div");
     div.textContent = str == null ? "" : String(str);
     return div.innerHTML;
+  }
+
+  function jsEsc(str) {
+    return esc(str).replace(/'/g, "&#39;");
+  }
+
+  function sizeBadge(size) {
+    return size ? `<span class="size-tag">${esc(size)}</span>` : "";
   }
 
   function showToast(msg, undoActionId = null) {
@@ -104,6 +117,7 @@
     if (tabName !== "scan") stopScanner("qr");
     if (tabName !== "add") stopScanner("upc");
     if (tabName === "pantry") loadPantry();
+    if (tabName === "recipes") loadRecipesTab();
     if (tabName === "grocery") loadGrocery();
     if (tabName === "settings") { loadZones(); loadSettings(); }
   }
@@ -111,15 +125,103 @@
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  // Add-mode sub-tabs
+  function switchAddMode(mode) {
+    document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.addMode === mode));
+    document.querySelectorAll(".add-card").forEach((c) => c.classList.toggle("active", c.id === `mode-${mode}`));
+    if (mode !== "upc") stopScanner("upc");
+  }
   document.querySelectorAll(".mode-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const mode = btn.dataset.addMode;
-      document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      document.querySelectorAll(".add-card").forEach((c) => c.classList.toggle("active", c.id === `mode-${mode}`));
-      if (mode !== "upc") stopScanner("upc");
-    });
+    btn.addEventListener("click", () => switchAddMode(btn.dataset.addMode));
   });
+
+  function jumpToCreateItem(prefillName = "") {
+    switchTab("add");
+    switchAddMode("manual");
+    const nameInput = document.getElementById("mi-name");
+    if (nameInput) {
+      nameInput.value = prefillName;
+      nameInput.focus();
+      updateMatchBox("mi-matches", prefillName, { onSelect: openExistingFromAdd, hideCreateSelf: true });
+    }
+  }
+  window._jumpToCreateItem = jumpToCreateItem;
+
+  // Reusable Search-or-Create helper
+  function findLocalItemMatches(query) {
+    const q = (query || "").trim().toLowerCase();
+    if (!q) return [];
+    return state.allItems.filter((i) =>
+      (i.name || "").toLowerCase().includes(q) ||
+      (i.package_size || "").toLowerCase().includes(q) ||
+      (i.barcode || "").toLowerCase().includes(q) ||
+      (i.zone_name || "").toLowerCase().includes(q)
+    ).slice(0, 6);
+  }
+
+  function renderItemMatches(query, container, opts = {}) {
+    const q = (query || "").trim();
+    if (!q) {
+      container.classList.add("hidden");
+      container.innerHTML = "";
+      return;
+    }
+    const matches = findLocalItemMatches(q);
+    container.innerHTML = "";
+
+    for (const item of matches) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "match-item";
+      btn.innerHTML = `
+        <div>
+          <strong>${esc(item.name)}</strong>${sizeBadge(item.package_size)}
+          <div class="muted">${esc(item.zone_name || item.category)} · ${item.total_qty} ${esc(item.unit)}</div>
+        </div>
+        <span class="badge b-gray">${esc(opts.actionLabel || "Open")}</span>`;
+      btn.addEventListener("click", () => opts.onSelect(item));
+      container.appendChild(btn);
+    }
+
+    if (opts.extraCreateButtons) {
+      for (const extra of opts.extraCreateButtons(q)) {
+        const cb = document.createElement("button");
+        cb.type = "button";
+        cb.className = "match-create";
+        cb.textContent = extra.label;
+        cb.addEventListener("click", extra.onClick);
+        container.appendChild(cb);
+      }
+    } else if (!opts.hideCreateSelf) {
+      const cb = document.createElement("button");
+      cb.type = "button";
+      cb.className = "match-create";
+      cb.textContent = matches.length
+        ? `Not what you want? + Create "${q}" as a new item`
+        : `+ Create "${q}" as a new item`;
+      cb.addEventListener("click", () => {
+        if (opts.onCreate) opts.onCreate(q);
+        else jumpToCreateItem(q);
+      });
+      container.appendChild(cb);
+    }
+
+    if (container.children.length > 0) {
+      container.classList.remove("hidden");
+    } else {
+      container.classList.add("hidden");
+    }
+  }
+
+  function updateMatchBox(id, query, opts = {}) {
+    const el = document.getElementById(id);
+    if (el) renderItemMatches(query, el, opts);
+  }
+
+  function openExistingFromAdd(item) {
+    document.getElementById("mi-matches").classList.add("hidden");
+    document.getElementById("lo-matches").classList.add("hidden");
+    window._openItemDetail(item.id);
+  }
 
   // Zones loading & dropdown population
   async function loadZones() {
@@ -145,7 +247,6 @@
       populateSelect(document.getElementById("mi-zone"), "Select zone…");
       populateSelect(document.getElementById("zone-parent"), "Top-level Zone");
 
-      // Render zones tree
       const treeEl = document.getElementById("zones-tree");
       if (treeEl) {
         const renderNode = (node, isChild = false) => {
@@ -156,12 +257,10 @@
                 <div class="muted">${node.active_lot_count} lot(s) · Code: <code>${esc(node.short_code)}</code></div>
               </div>
               <div class="row-actions">
-                <button class="btn btn-outline btn-sm" style="width:auto;" onclick="window._showBinLabel(${node.id}, '${esc(node.name).replace(/'/g, "\\'")}', '${esc(node.short_code)}')">Bin QR</button>
+                <button class="btn btn-outline btn-sm" style="width:auto;" onclick="window._showBinLabel(${node.id}, '${jsEsc(node.name)}', '${esc(node.short_code)}')">Bin QR</button>
               </div>
             </div>`;
-          for (const ch of node.children || []) {
-            html += renderNode(ch, true);
-          }
+          for (const ch of node.children || []) html += renderNode(ch, true);
           return html;
         };
         treeEl.innerHTML = state.zoneTree.map((n) => renderNode(n, false)).join("") || `<p class="muted">No zones yet.</p>`;
@@ -169,6 +268,13 @@
     } catch (e) {
       showToast(`Could not load zones: ${e.message}`);
     }
+  }
+
+  async function refreshAllItemsCache() {
+    try {
+      const data = await apiFetch("api/items");
+      state.allItems = data.items || [];
+    } catch (e) {}
   }
 
   window._showBinLabel = (zoneId, name, code) => {
@@ -210,6 +316,7 @@
     closeModal();
     switchTab("scan");
     document.getElementById("scan-code-input").value = code;
+    document.getElementById("scan-matches").classList.add("hidden");
     await performScan(code);
   };
 
@@ -228,36 +335,47 @@
       if (state.currentFilter) params.set("filter", state.currentFilter);
 
       const data = await apiFetch(`api/items?${params.toString()}`);
+      if (!state.searchQuery && !state.currentZoneId && !state.currentFilter) {
+        state.allItems = data.items || [];
+      }
       const list = document.getElementById("items-list");
+      const promptEl = document.getElementById("pantry-create-prompt");
+
       if (!data.items.length) {
-        list.innerHTML = `<div class="empty-state"><strong>No items found</strong><p class="mt-6">Tap <strong>Snap</strong> below to add groceries, leftovers, or household supplies.</p></div>`;
-        return;
+        list.innerHTML = `<div class="empty-state"><strong>No items found</strong><p class="mt-6">${state.searchQuery ? `Nothing matched "${esc(state.searchQuery)}".` : `Tap <strong>Snap</strong> below to add groceries, leftovers, or household supplies.`}</p></div>`;
+      } else {
+        list.innerHTML = data.items.map((item) => {
+          const barClass = item.is_low ? (item.total_qty <= 0 ? "bf-red" : "bf-amber") : "bf-green";
+          const badges = [];
+          if (item.is_low) badges.push(`<span class="badge b-red">Low</span>`);
+          if (item.days_left !== null) {
+            if (item.days_left < 0) badges.push(`<span class="badge b-red">Expired</span>`);
+            else if (item.days_left <= 3) badges.push(`<span class="badge b-amber">${item.days_left}d left</span>`);
+            else if (item.days_left <= 7) badges.push(`<span class="badge b-gray">${item.days_left}d</span>`);
+          }
+          if (item.opened_count > 0) badges.push(`<span class="badge b-blue">Opened</span>`);
+          if (item.leftover_count > 0) badges.push(`<span class="badge b-gray">Leftover</span>`);
+          const priceText = item.latest_price ? ` · $${Number(item.latest_price.price).toFixed(2)}` : "";
+          return `
+            <div class="item-card" onclick="window._openItemDetail(${item.id})">
+              <div class="item-top">
+                <div>
+                  <div class="item-title">${esc(item.name)}${sizeBadge(item.package_size)}</div>
+                  <div class="item-meta">${esc(item.zone_name || item.category)} · ${item.total_qty} ${esc(item.unit)} (par ${item.par_level})${priceText}</div>
+                </div>
+                <div class="badges">${badges.join("") || `<span class="badge b-green">Stocked</span>`}</div>
+              </div>
+              <div class="bar-track"><div class="bar-fill ${barClass}" style="width:${Math.max(4, item.stock_pct)}%;"></div></div>
+            </div>`;
+        }).join("");
       }
 
-      list.innerHTML = data.items.map((item) => {
-        const barClass = item.is_low ? (item.total_qty <= 0 ? "bf-red" : "bf-amber") : "bf-green";
-        const badges = [];
-        if (item.is_low) badges.push(`<span class="badge b-red">Low</span>`);
-        if (item.days_left !== null) {
-          if (item.days_left < 0) badges.push(`<span class="badge b-red">Expired</span>`);
-          else if (item.days_left <= 3) badges.push(`<span class="badge b-amber">${item.days_left}d left</span>`);
-          else if (item.days_left <= 7) badges.push(`<span class="badge b-gray">${item.days_left}d</span>`);
-        }
-        if (item.opened_count > 0) badges.push(`<span class="badge b-blue">Opened</span>`);
-        if (item.leftover_count > 0) badges.push(`<span class="badge b-gray">Leftover</span>`);
-        const priceText = item.latest_price ? ` · $${Number(item.latest_price.price).toFixed(2)}` : "";
-        return `
-          <div class="item-card" onclick="window._openItemDetail(${item.id})">
-            <div class="item-top">
-              <div>
-                <div class="item-title">${esc(item.name)}</div>
-                <div class="item-meta">${esc(item.zone_name || item.category)} · ${item.total_qty} ${esc(item.unit)} (par ${item.par_level})${priceText}</div>
-              </div>
-              <div class="badges">${badges.join("") || `<span class="badge b-green">Stocked</span>`}</div>
-            </div>
-            <div class="bar-track"><div class="bar-fill ${barClass}" style="width:${Math.max(4, item.stock_pct)}%;"></div></div>
-          </div>`;
-      }).join("");
+      if (state.searchQuery) {
+        promptEl.innerHTML = `<button type="button" class="create-banner-btn" id="pantry-create-btn">+ Create "${esc(state.searchQuery)}" as a new item</button>`;
+        document.getElementById("pantry-create-btn").addEventListener("click", () => jumpToCreateItem(state.searchQuery));
+      } else {
+        promptEl.innerHTML = "";
+      }
     } catch (e) {
       showToast(`Failed to load pantry: ${e.message}`);
     }
@@ -287,10 +405,11 @@
     });
   });
 
-  // Item Detail Modal (Lots, Label Preview, Price History, Delete)
+  // Item Detail Modal (Lots, Edit, Label Preview, Price History, Delete)
   window._openItemDetail = async (itemId) => {
     try {
       const item = await apiFetch(`api/items/${itemId}`);
+      const fullLabel = item.package_size ? `${item.name} (${item.package_size})` : item.name;
       const lotsHtml = (item.lots || []).length
         ? item.lots.map((l) => `
           <div class="zone-row">
@@ -299,7 +418,7 @@
               <div class="muted">${esc(l.status)}${l.effective_expiry ? ` · Exp ${esc(l.effective_expiry.slice(0, 10))}` : ""}${l.notes ? ` · ${esc(l.notes)}` : ""}</div>
             </div>
             <div class="row-actions">
-              <button class="btn btn-outline btn-sm" style="width:auto;" onclick="window._showLotLabel(${l.id}, '${esc(item.name).replace(/'/g, "\\'")}', '${esc(l.short_code)}')">QR</button>
+              <button class="btn btn-outline btn-sm" style="width:auto;" onclick="window._showLotLabel(${l.id}, '${jsEsc(fullLabel)}', '${esc(l.short_code)}')">QR</button>
               <button class="btn btn-amber btn-sm" onclick="window._quickLotAction('${esc(l.short_code)}','open',${item.id})">Open</button>
               <button class="btn btn-green btn-sm" onclick="window._quickLotAction('${esc(l.short_code)}','consume',${item.id})">-1</button>
             </div>
@@ -313,24 +432,91 @@
           `</tbody></table>`
         : `<p class="muted mt-6">No prices logged yet — add a receipt or price to track inflation &amp; compare stores.</p>`;
 
+      const zoneOpts = state.zones.map((z) =>
+        `<option value="${z.id}" ${z.id === item.zone_id ? "selected" : ""}>${esc(z.full_path || z.name)}</option>`
+      ).join("");
+
       openModal(
-        item.name,
+        fullLabel,
         `<div class="badges" style="justify-content:flex-start;margin-bottom:10px;">
            <span class="badge b-gray">${esc(item.zone_name || item.category)}</span>
-           <span class="badge b-gray">Par: ${item.par_level} · Buy: ${item.restock_qty}</span>
+           ${item.package_size ? `<span class="badge b-blue">Size: ${esc(item.package_size)}</span>` : ""}
+           <span class="badge b-gray">Unit: ${esc(item.unit)} · Par: ${item.par_level} · Buy: ${item.restock_qty}</span>
            ${item.open_shelf_life_days ? `<span class="badge b-blue">Good ${item.open_shelf_life_days}d after opening</span>` : ""}
            ${item.barcode ? `<span class="badge b-gray">UPC: ${esc(item.barcode)}</span>` : ""}
          </div>
          <h3 class="mt-8">Active Lots</h3>
          <div class="mt-8">${lotsHtml}</div>
-         <div class="row-actions mt-12">
-           <button class="btn btn-teal btn-sm" onclick="window._quickRestockLot(${item.id})">+ Add Stock (+1)</button>
-           <button class="btn btn-red btn-sm" onclick="window._deleteItem(${item.id})">Delete Item</button>
+         <div class="search-row mt-12">
+           <input type="number" id="modal-add-qty" value="1" step="any" min="0.01" inputmode="decimal" style="max-width:96px;" aria-label="Quantity to add">
+           <button class="btn btn-teal btn-sm" onclick="window._quickRestockLot(${item.id})">+ Add Stock</button>
+           <button class="btn btn-outline btn-sm" style="width:auto;" onclick="document.getElementById('edit-item-form').classList.toggle('hidden')">Edit</button>
+           <button class="btn btn-red btn-sm" onclick="window._deleteItem(${item.id})">Delete</button>
          </div>
+         <form id="edit-item-form" class="form-stack hidden mt-12">
+           <label>Name
+             <input type="text" id="ei-name" value="${esc(item.name)}" required>
+           </label>
+           <div class="two-col">
+             <label>Size
+               <input type="text" id="ei-size" list="size-presets" value="${esc(item.package_size || "")}" placeholder="e.g., 1L, 500ml">
+             </label>
+             <label>Unit
+               <input type="text" id="ei-unit" list="unit-presets" value="${esc(item.unit || "each")}">
+             </label>
+           </div>
+           <div class="two-col">
+             <label>Par Level
+               <input type="number" id="ei-par" step="any" min="0" inputmode="decimal" value="${item.par_level}">
+             </label>
+             <label>Restock Qty
+               <input type="number" id="ei-restock" step="any" min="0.01" inputmode="decimal" value="${item.restock_qty}">
+             </label>
+           </div>
+           <div class="two-col">
+             <label>Zone / Bin
+               <select id="ei-zone"><option value="">No zone</option>${zoneOpts}</select>
+             </label>
+             <label>Days After Opening
+               <input type="number" id="ei-open-days" min="1" value="${item.open_shelf_life_days || ""}">
+             </label>
+           </div>
+           <label>UPC Barcode
+             <input type="text" id="ei-barcode" value="${esc(item.barcode || "")}">
+           </label>
+           <button type="submit" class="btn btn-teal">Save Changes</button>
+         </form>
          <hr class="divider mt-16">
          <h3>Price History</h3>
          ${priceHtml}`
       );
+
+      document.getElementById("edit-item-form").addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        try {
+          const zVal = document.getElementById("ei-zone").value;
+          const odVal = document.getElementById("ei-open-days").value;
+          await apiFetch(`api/items/${item.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: document.getElementById("ei-name").value.trim(),
+              package_size: document.getElementById("ei-size").value.trim() || null,
+              unit: document.getElementById("ei-unit").value.trim() || "each",
+              par_level: Number(document.getElementById("ei-par").value || 0),
+              restock_qty: Number(document.getElementById("ei-restock").value || 1),
+              zone_id: zVal ? Number(zVal) : null,
+              open_shelf_life_days: odVal ? Number(odVal) : null,
+              barcode: document.getElementById("ei-barcode").value.trim() || null,
+            }),
+          });
+          showToast("Item updated!");
+          await loadPantry();
+          window._openItemDetail(item.id);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
     } catch (e) {
       showToast(e.message);
     }
@@ -349,12 +535,14 @@
 
   window._quickRestockLot = async (itemId) => {
     try {
+      const qtyEl = document.getElementById("modal-add-qty");
+      const qty = qtyEl ? Number(qtyEl.value || 1) : 1;
       await apiFetch(`api/items/${itemId}/lots`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quantity: 1 }),
+        body: JSON.stringify({ quantity: qty }),
       });
-      showToast("Added +1 stock!");
+      showToast(`Added +${qty} stock!`);
       await loadPantry();
       window._openItemDetail(itemId);
     } catch (e) {
@@ -370,7 +558,14 @@
     loadPantry();
   };
 
-  // Leftover form
+  // Leftover form + Search-or-Create suggestions
+  document.getElementById("lo-name").addEventListener("input", (e) => {
+    updateMatchBox("lo-matches", e.target.value, {
+      actionLabel: "Existing",
+      onSelect: openExistingFromAdd,
+      hideCreateSelf: true,
+    });
+  });
   document.getElementById("lo-storage").addEventListener("change", (e) => {
     document.getElementById("lo-days").value = e.target.value === "freezer" ? 90 : 4;
   });
@@ -382,20 +577,33 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: document.getElementById("lo-name").value.trim(),
+          package_size: document.getElementById("lo-size").value.trim() || null,
+          quantity: Number(document.getElementById("lo-qty").value || 1),
+          unit: "each",
           storage: document.getElementById("lo-storage").value,
           shelf_life_days: Number(document.getElementById("lo-days").value || 4),
           zone_id: document.getElementById("lo-zone").value ? Number(document.getElementById("lo-zone").value) : null,
         }),
       });
       document.getElementById("lo-name").value = "";
-      loadPantry();
+      document.getElementById("lo-size").value = "";
+      document.getElementById("lo-qty").value = "1";
+      document.getElementById("lo-matches").classList.add("hidden");
+      await loadPantry();
       window._showLotLabel(res.lot.id, res.name, res.lot.short_code);
     } catch (err) {
       showToast(err.message);
     }
   });
 
-  // Manual Item Form
+  // Manual Item Form + Search-or-Create suggestions
+  document.getElementById("mi-name").addEventListener("input", (e) => {
+    updateMatchBox("mi-matches", e.target.value, {
+      actionLabel: "Open / Restock",
+      onSelect: openExistingFromAdd,
+      hideCreateSelf: true,
+    });
+  });
   document.getElementById("manual-item-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const numOrNull = (id) => {
@@ -408,11 +616,12 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: document.getElementById("mi-name").value.trim(),
+          package_size: document.getElementById("mi-size").value.trim() || null,
           initial_quantity: Number(document.getElementById("mi-qty").value || 1),
-          unit: document.getElementById("mi-unit").value.trim() || "pcs",
+          unit: document.getElementById("mi-unit").value.trim() || "each",
           zone_id: numOrNull("mi-zone"),
           barcode: document.getElementById("mi-barcode").value.trim() || null,
-          par_level: Number(document.getElementById("mi-par").value || 1),
+          par_level: Number(document.getElementById("mi-par").value || 0),
           restock_qty: Number(document.getElementById("mi-restock").value || 1),
           expiry_date: document.getElementById("mi-expiry").value || null,
           open_shelf_life_days: numOrNull("mi-open-days"),
@@ -421,11 +630,17 @@
         }),
       });
       e.target.reset();
-      showToast(`Saved ${res.name}!`);
+      document.getElementById("mi-unit").value = "each";
+      document.getElementById("mi-qty").value = "1";
+      document.getElementById("mi-par").value = "1";
+      document.getElementById("mi-restock").value = "1";
+      document.getElementById("mi-matches").classList.add("hidden");
+      const label = res.package_size ? `${res.name} (${res.package_size})` : res.name;
+      showToast(`Saved ${label}!`);
       if (res.created_lot) {
-        window._showLotLabel(res.created_lot.id, res.name, res.created_lot.short_code);
+        window._showLotLabel(res.created_lot.id, label, res.created_lot.short_code);
       }
-      loadPantry();
+      await loadPantry();
     } catch (err) {
       showToast(err.message);
     }
@@ -442,7 +657,7 @@
         const firstLot = (res.active_lots || [])[0];
         out.innerHTML = `
           <div class="zone-row" style="flex-direction:column;align-items:stretch;">
-            <div><strong>${esc(item.name)}</strong> <span class="badge b-green">Already in Pantry</span>
+            <div><strong>${esc(item.name)}</strong>${sizeBadge(item.package_size)} <span class="badge b-green">Already in Pantry</span>
               <div class="muted">${res.total_qty} ${esc(item.unit)} · ${esc(item.zone_name)}</div>
             </div>
             <div class="row-actions mt-8">
@@ -465,6 +680,8 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               name: res.name,
+              package_size: res.quantity_text || null,
+              unit: "each",
               category: res.category,
               barcode: res.barcode,
               image_url: res.image_url,
@@ -476,18 +693,25 @@
           lookupUPC(res.barcode);
         });
       } else {
-        out.innerHTML = `<p class="muted">${esc(res.message || "Barcode not found.")} Try Manual Add or Product Photo!</p>`;
+        out.innerHTML = `<p class="muted">${esc(res.message || "Barcode not found.")}</p>
+          <button type="button" class="create-banner-btn mt-8" onclick="window._jumpToCreateWithBarcode('${esc(code)}')">+ Create item with barcode ${esc(code)}</button>`;
       }
     } catch (e) {
       out.innerHTML = `<p class="muted">Error: ${esc(e.message)}</p>`;
     }
   }
+  window._jumpToCreateWithBarcode = (barcode) => {
+    switchTab("add");
+    switchAddMode("manual");
+    document.getElementById("mi-barcode").value = barcode;
+    document.getElementById("mi-name").focus();
+  };
   document.getElementById("upc-lookup-btn").addEventListener("click", () => {
     const val = document.getElementById("upc-input").value.trim();
     if (val) lookupUPC(val);
   });
 
-  // Camera Scanners (graceful fallback if library or camera unavailable)
+  // Camera Scanners
   function stopScanner(kind) {
     const ref = kind === "qr" ? state.qrScanner : state.upcScanner;
     if (ref) {
@@ -540,7 +764,23 @@
     });
   });
 
-  // Scan QR resolution & giant tactile card
+  // Scan QR resolution + live Search-or-Create
+  document.getElementById("scan-code-input").addEventListener("input", (e) => {
+    const q = e.target.value.trim();
+    updateMatchBox("scan-matches", q, {
+      actionLabel: "Select",
+      onSelect: (item) => {
+        document.getElementById("scan-matches").classList.add("hidden");
+        const firstLot = (item.lots || [])[0];
+        if (firstLot) {
+          performScan(firstLot.short_code);
+        } else {
+          window._openItemDetail(item.id);
+        }
+      },
+    });
+  });
+
   async function performScan(code) {
     const el = document.getElementById("scan-result");
     el.innerHTML = `<p class="muted">Loading ${esc(code)}…</p>`;
@@ -548,7 +788,7 @@
       const data = await apiFetch(`api/scan/${encodeURIComponent(code)}`);
       renderScanDetail(data);
     } catch (e) {
-      el.innerHTML = `<div class="empty-state"><strong>Not Found</strong><p class="mt-6">${esc(e.message)}</p></div>`;
+      el.innerHTML = `<div class="empty-state"><strong>Not Found</strong><p class="mt-6">${esc(e.message)}</p><button type="button" class="create-banner-btn mt-12" onclick="window._jumpToCreateItem('${jsEsc(code)}')">+ Create "${esc(code)}" as a new item</button></div>`;
     }
   }
 
@@ -558,7 +798,7 @@
       const rows = (data.lots || []).map((l) => `
         <div class="zone-row">
           <div>
-            <strong>${esc(l.item_name)}</strong> (${l.quantity} ${esc(l.item_unit)})
+            <strong>${esc(l.item_name)}</strong>${sizeBadge(l.item_package_size)} (${l.quantity} ${esc(l.item_unit)})
             <div class="muted">${esc(l.status)} · <code>${esc(l.short_code)}</code></div>
           </div>
           <button class="btn btn-teal btn-sm" onclick="window._openScanCode('${esc(l.short_code)}')">Open</button>
@@ -574,17 +814,18 @@
     }
 
     const { lot, item, zone } = data;
+    const fullLabel = item.package_size ? `${item.name} (${item.package_size})` : item.name;
     const exp = lot.opened_expiry_date || lot.expiry_date;
     el.innerHTML = `
       <div class="scan-hero">
         <span class="badge ${lot.status === "consumed" ? "b-red" : lot.status === "opened" ? "b-amber" : "b-green"}">${esc(lot.status.toUpperCase())}</span>
-        <h2 class="mt-8">${esc(item.name)}</h2>
+        <h2 class="mt-8">${esc(item.name)}${sizeBadge(item.package_size)}</h2>
         <p class="muted">${esc(zone ? zone.name : item.category)} · ${lot.quantity} ${esc(item.unit)} in this container · Code: <code>${esc(lot.short_code)}</code></p>
         ${exp ? `<p class="mt-6" style="font-size:13px;font-weight:700;color:#B45309;">Best by ${esc(exp.slice(0, 10))}</p>` : ""}
         <div class="scan-actions">
           <button class="btn btn-amber btn-lg" onclick="window._scanAct('${esc(lot.short_code)}','open')">Mark Opened</button>
           <button class="btn btn-green btn-lg" onclick="window._scanAct('${esc(lot.short_code)}','consume')">Consumed (-1)</button>
-          <button class="btn btn-outline" onclick="window._showLotLabel(${lot.id}, '${esc(item.name).replace(/'/g, "\\'")}', '${esc(lot.short_code)}')">View 14×40 mm QR Label</button>
+          <button class="btn btn-outline" onclick="window._showLotLabel(${lot.id}, '${jsEsc(fullLabel)}', '${esc(lot.short_code)}')">View 14×40 mm QR Label</button>
         </div>
       </div>`;
   }
@@ -603,6 +844,7 @@
 
   document.getElementById("scan-go-btn").addEventListener("click", () => {
     const code = document.getElementById("scan-code-input").value.trim().toUpperCase();
+    document.getElementById("scan-matches").classList.add("hidden");
     if (code) performScan(code);
   });
 
@@ -611,10 +853,7 @@
     const input = document.getElementById("receipt-file");
     const status = document.getElementById("receipt-status");
     const results = document.getElementById("receipt-results");
-    if (!input.files.length) {
-      showToast("Pick or snap a receipt photo first.");
-      return;
-    }
+    if (!input.files.length) { showToast("Pick or snap a receipt photo first."); return; }
     status.textContent = "Analyzing receipt with AI…";
     results.innerHTML = "";
     const fd = new FormData();
@@ -631,26 +870,20 @@
             <div style="display:flex;align-items:center;gap:10px;">
               <input type="checkbox" class="rec-check" data-idx="${idx}" checked style="width:18px;height:18px;accent-color:#0D9488;">
               <div>
-                <strong>${esc(it.name)}</strong>
-                <div class="muted">${it.quantity || 1} ${esc(it.unit || "pcs")} · ${esc(it.suggested_zone || it.category || "Pantry")}${it.price != null ? ` · $${Number(it.price).toFixed(2)}` : ""}</div>
+                <strong>${esc(it.name)}</strong>${sizeBadge(it.package_size)}
+                <div class="muted">${it.quantity || 1} ${esc(it.unit || "each")} · ${esc(it.suggested_zone || it.category || "Pantry")}${it.price != null ? ` · $${Number(it.price).toFixed(2)}` : ""}</div>
               </div>
             </div>
           </label>`).join("") +
         `<button class="btn btn-teal btn-lg mt-12" id="receipt-save-btn">Save Selected to Pantry</button>`;
       document.getElementById("receipt-save-btn").addEventListener("click", async () => {
         const chosen = [];
-        document.querySelectorAll(".rec-check").forEach((cb) => {
-          if (cb.checked) chosen.push(items[Number(cb.dataset.idx)]);
-        });
+        document.querySelectorAll(".rec-check").forEach((cb) => { if (cb.checked) chosen.push(items[Number(cb.dataset.idx)]); });
         if (!chosen.length) return;
         const saved = await apiFetch("api/items/batch", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            store: data.store || null,
-            purchased_at: data.purchased_at || null,
-            items: chosen,
-          }),
+          body: JSON.stringify({ store: data.store || null, purchased_at: data.purchased_at || null, items: chosen }),
         });
         showToast(`Imported ${saved.created_count} item(s)!`);
         results.innerHTML = "";
@@ -667,10 +900,7 @@
     const input = document.getElementById("product-file");
     const status = document.getElementById("product-status");
     const out = document.getElementById("product-result");
-    if (!input.files.length) {
-      showToast("Pick or snap a product photo first.");
-      return;
-    }
+    if (!input.files.length) { showToast("Pick or snap a product photo first."); return; }
     status.textContent = "Identifying product…";
     out.innerHTML = "";
     const fd = new FormData();
@@ -680,7 +910,7 @@
       status.textContent = `Identified via ${p.provider}`;
       out.innerHTML = `
         <div class="zone-row" style="flex-direction:column;align-items:stretch;">
-          <div><strong>${esc(p.name)}</strong><div class="muted">${esc(p.suggested_zone || p.category)} · ${esc(p.unit || "pcs")}</div></div>
+          <div><strong>${esc(p.name)}</strong>${sizeBadge(p.package_size)}<div class="muted">${esc(p.suggested_zone || p.category)} · ${esc(p.unit || "each")}</div></div>
           <button class="btn btn-teal mt-8" id="save-photo-item">Add to Pantry</button>
         </div>`;
       document.getElementById("save-photo-item").addEventListener("click", async () => {
@@ -689,8 +919,9 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             name: p.name,
+            package_size: p.package_size || null,
             category: p.suggested_zone || p.category || "Pantry",
-            unit: p.unit || "pcs",
+            unit: p.unit || "each",
             default_shelf_life_days: p.shelf_life_days || null,
             open_shelf_life_days: p.open_shelf_life_days || null,
             initial_quantity: 1,
@@ -704,7 +935,360 @@
     }
   });
 
-  // Grocery & Google Keep Sync
+  // ===================== RECIPES & RECIPE KEEPER PRO =====================
+  async function loadRecipesTab() {
+    try {
+      const booksData = await apiFetch("api/recipes/books");
+      state.recipeBooks = booksData.books || [];
+      const chips = document.getElementById("recipe-book-chips");
+      let html = `<button class="chip ${state.currentBookId === "" ? "active" : ""}" data-book="">All Books</button>`;
+      for (const b of state.recipeBooks) {
+        html += `<button class="chip ${String(state.currentBookId) === String(b.id) ? "active" : ""}" data-book="${b.id}">${esc(b.name)} (${b.recipe_count})</button>`;
+      }
+      html += `<button class="chip" id="new-book-chip">+ New Book</button>`;
+      chips.innerHTML = html;
+      chips.querySelectorAll("[data-book]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.currentBookId = btn.dataset.book;
+          loadRecipesTab();
+        });
+      });
+      document.getElementById("new-book-chip").addEventListener("click", openNewBookModal);
+
+      const params = new URLSearchParams();
+      if (state.currentBookId) params.set("book_id", state.currentBookId);
+      if (state.recipeSearch) params.set("q", state.recipeSearch);
+      if (state.recipeFilter === "favorite") params.set("favorite", "true");
+      if (state.recipeFilter === "cookable") params.set("cookable", "true");
+
+      const data = await apiFetch(`api/recipes?${params.toString()}`);
+      const list = document.getElementById("recipes-list");
+      const promptEl = document.getElementById("recipes-create-prompt");
+
+      if (!data.recipes.length) {
+        list.innerHTML = `<div class="empty-state"><strong>No recipes yet</strong><p class="mt-6">${state.recipeSearch ? `No recipes matched "${esc(state.recipeSearch)}".` : `Tap <strong>Import Keeper</strong> to bring in your Recipe Keeper Pro export (.zip), or tap <strong>+ New</strong>.`}</p></div>`;
+      } else {
+        list.innerHTML = data.recipes.map((r) => {
+          const thumb = r.image_url
+            ? `<img class="recipe-thumb" src="${apiUrl(r.image_url)}" alt="${esc(r.title)}">`
+            : `<div class="recipe-thumb-placeholder">🍳</div>`;
+          const matchBadge = r.total_ingredients > 0
+            ? `<span class="badge ${r.match_pct >= 80 ? "b-green" : r.match_pct > 0 ? "b-amber" : "b-gray"}">${r.in_pantry_count}/${r.total_ingredients} in Pantry</span>`
+            : "";
+          const metaParts = [r.book_name, r.course || r.category, r.total_time || r.cook_time || r.prep_time, r.servings].filter(Boolean);
+          return `
+            <div class="recipe-card" onclick="window._openRecipeDetail(${r.id})">
+              ${thumb}
+              <div style="flex:1;min-width:0;">
+                <div class="item-title">${r.is_favorite ? "⭐ " : ""}${esc(r.title)}</div>
+                <div class="item-meta">${esc(metaParts.join(" · "))}</div>
+                <div class="badges" style="justify-content:flex-start;margin-top:6px;">${matchBadge}</div>
+              </div>
+            </div>`;
+        }).join("");
+      }
+
+      if (state.recipeSearch) {
+        promptEl.innerHTML = `<button type="button" class="create-banner-btn" id="recipe-create-search-btn">+ Create "${esc(state.recipeSearch)}" Recipe</button>`;
+        document.getElementById("recipe-create-search-btn").addEventListener("click", () => openRecipeFormModal(null, state.recipeSearch));
+      } else {
+        promptEl.innerHTML = "";
+      }
+    } catch (e) {
+      showToast(`Could not load recipes: ${e.message}`);
+    }
+  }
+
+  document.getElementById("recipe-search").addEventListener("input", (e) => {
+    state.recipeSearch = e.target.value.trim();
+    loadRecipesTab();
+  });
+  document.querySelectorAll("#recipe-filter-chips .chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      state.recipeFilter = chip.dataset.rfilter;
+      document.querySelectorAll("#recipe-filter-chips .chip").forEach((c) => c.classList.toggle("active", c === chip));
+      loadRecipesTab();
+    });
+  });
+
+  function openNewBookModal() {
+    openModal(
+      "New Recipe Book",
+      `<p class="muted">Recipe books stay strictly private inside Home WMS — ready to share with friends later when you choose.</p>
+       <form id="new-book-form" class="form-stack mt-12">
+         <label>Book Name
+           <input type="text" id="rb-name" placeholder="e.g., Weeknight Soups, Baking, Family Favorites" required>
+         </label>
+         <label>Description (optional)
+           <input type="text" id="rb-desc" placeholder="Short note about this book">
+         </label>
+         <button type="submit" class="btn btn-teal btn-lg">Create Book</button>
+       </form>`
+    );
+    document.getElementById("new-book-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const created = await apiFetch("api/recipes/books", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: document.getElementById("rb-name").value.trim(),
+            description: document.getElementById("rb-desc").value.trim() || null,
+          }),
+        });
+        state.currentBookId = String(created.id);
+        closeModal();
+        showToast(`Created book "${created.name}"!`);
+        loadRecipesTab();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  }
+
+  function openImportKeeperModal() {
+    const bookOpts = state.recipeBooks.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join("");
+    openModal(
+      "Import from Recipe Keeper Pro",
+      `<ol class="import-steps">
+         <li>In <strong>Recipe Keeper Pro</strong>, go to <strong>Settings → Backup, Import &amp; Export → Export</strong>.</li>
+         <li>Save the exported <strong>.zip</strong> file (includes <code>recipes.html</code> and your photos).</li>
+         <li>Choose a recipe book below and upload the file. Re-importing updates matching titles without duplicating.</li>
+       </ol>
+       <form id="rk-import-form" class="form-stack">
+         <label>Import into Book
+           <select id="rk-book-select">${bookOpts}</select>
+         </label>
+         <label>Or Create New Book (optional)
+           <input type="text" id="rk-new-book" placeholder="e.g., Recipe Keeper Backup">
+         </label>
+         <label class="file-drop">
+           <input type="file" id="rk-file" accept=".zip,.rk,.html,.htm,.json" required>
+           <span id="rk-file-label">Choose Recipe Keeper .zip / .rk / .html / .json</span>
+         </label>
+         <button type="submit" class="btn btn-teal btn-lg">Import Recipes</button>
+         <div id="rk-status" class="muted"></div>
+       </form>`
+    );
+    document.getElementById("rk-file").addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      document.getElementById("rk-file-label").textContent = f ? `Selected: ${f.name}` : "Choose Recipe Keeper .zip / .rk / .html / .json";
+    });
+    document.getElementById("rk-import-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fileInput = document.getElementById("rk-file");
+      const status = document.getElementById("rk-status");
+      if (!fileInput.files.length) return;
+      status.textContent = "Importing recipes & photos…";
+      const fd = new FormData();
+      fd.append("file", fileInput.files[0]);
+      const newBook = document.getElementById("rk-new-book").value.trim();
+      if (newBook) fd.append("new_book_name", newBook);
+      else if (document.getElementById("rk-book-select").value) fd.append("book_id", document.getElementById("rk-book-select").value);
+      try {
+        const res = await apiFetch("api/recipes/import/recipe-keeper", { method: "POST", body: fd });
+        closeModal();
+        showToast(`Imported ${res.imported}, updated ${res.updated} (${res.images_saved} photos)!`);
+        state.currentBookId = String(res.book_id);
+        loadRecipesTab();
+      } catch (err) {
+        status.textContent = err.message;
+      }
+    });
+  }
+
+  function openRecipeFormModal(existing = null, prefillTitle = "") {
+    const bookOpts = state.recipeBooks.map((b) =>
+      `<option value="${b.id}" ${(existing ? existing.book_id === b.id : String(state.currentBookId) === String(b.id)) ? "selected" : ""}>${esc(b.name)}</option>`
+    ).join("");
+    const ingLines = existing ? (existing.ingredients || []).map((i) => i.raw_text).join("\n") : "";
+    const stepLines = existing ? (existing.steps || []).map((s) => s.instruction).join("\n") : "";
+    openModal(
+      existing ? "Edit Recipe" : "New Recipe",
+      `<form id="recipe-form" class="form-stack">
+         <label>Title
+           <input type="text" id="rf-title" value="${esc(existing ? existing.title : prefillTitle)}" required>
+         </label>
+         <div class="two-col">
+           <label>Recipe Book
+             <select id="rf-book">${bookOpts}</select>
+           </label>
+           <label>Course / Category
+             <input type="text" id="rf-course" value="${esc(existing ? (existing.course || existing.category || "") : "")}" placeholder="e.g., Soup, Dinner">
+           </label>
+         </div>
+         <div class="two-col">
+           <label>Servings
+             <input type="text" id="rf-servings" value="${esc(existing ? (existing.servings || "") : "")}" placeholder="e.g., 4 servings">
+           </label>
+           <label>Prep / Cook Time
+             <input type="text" id="rf-cook" value="${esc(existing ? (existing.cook_time || existing.total_time || "") : "")}" placeholder="e.g., 30 min">
+           </label>
+         </div>
+         <label>Ingredients (one per line)
+           <textarea id="rf-ings" placeholder="1 tbsp olive oil&#10;2 cups vegetable broth">${esc(ingLines)}</textarea>
+         </label>
+         <label>Directions (one step per line)
+           <textarea id="rf-steps" placeholder="Heat oil in pot.&#10;Simmer 20 minutes.">${esc(stepLines)}</textarea>
+         </label>
+         <label>Notes / Source (optional)
+           <input type="text" id="rf-notes" value="${esc(existing ? (existing.notes || "") : "")}">
+         </label>
+         <button type="submit" class="btn btn-teal btn-lg">${existing ? "Save Recipe" : "Create Recipe"}</button>
+       </form>`
+    );
+    document.getElementById("recipe-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        title: document.getElementById("rf-title").value.trim(),
+        book_id: Number(document.getElementById("rf-book").value) || null,
+        course: document.getElementById("rf-course").value.trim() || null,
+        servings: document.getElementById("rf-servings").value.trim() || null,
+        cook_time: document.getElementById("rf-cook").value.trim() || null,
+        notes: document.getElementById("rf-notes").value.trim() || null,
+        ingredients: document.getElementById("rf-ings").value.split("\n").map((s) => s.trim()).filter(Boolean),
+        steps: document.getElementById("rf-steps").value.split("\n").map((s) => s.trim()).filter(Boolean),
+      };
+      try {
+        if (existing) {
+          await apiFetch(`api/recipes/${existing.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          showToast("Recipe updated!");
+          loadRecipesTab();
+          window._openRecipeDetail(existing.id);
+        } else {
+          const created = await apiFetch("api/recipes", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          showToast(`Saved "${created.title}"!`);
+          loadRecipesTab();
+          window._openRecipeDetail(created.id);
+        }
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  }
+
+  window._openRecipeDetail = async (recipeId) => {
+    try {
+      const r = await apiFetch(`api/recipes/${recipeId}`);
+      const imgHtml = r.image_url ? `<img class="recipe-hero-img" src="${apiUrl(r.image_url)}" alt="${esc(r.title)}">` : "";
+      const metaBadges = [
+        `<span class="badge b-gray">${esc(r.book_name)}</span>`,
+        r.course ? `<span class="badge b-blue">${esc(r.course)}</span>` : "",
+        r.servings ? `<span class="badge b-gray">${esc(r.servings)}</span>` : "",
+        r.prep_time ? `<span class="badge b-gray">Prep ${esc(r.prep_time)}</span>` : "",
+        r.cook_time ? `<span class="badge b-gray">Cook ${esc(r.cook_time)}</span>` : "",
+        r.total_ingredients > 0 ? `<span class="badge ${r.match_pct >= 80 ? "b-green" : "b-amber"}">${r.in_pantry_count}/${r.total_ingredients} in Pantry</span>` : "",
+      ].filter(Boolean).join("");
+
+      const ingHtml = (r.ingredients || []).map((i) => `
+        <div class="ing-row">
+          <span>${esc(i.raw_text)}</span>
+          ${i.in_pantry
+            ? `<span class="badge b-green">In Pantry${i.matched_size ? ` (${esc(i.matched_size)})` : ""}</span>`
+            : `<span class="badge b-amber">Missing</span>`}
+        </div>`).join("") || `<p class="muted">No ingredients listed.</p>`;
+
+      const stepHtml = (r.steps || []).map((s) => `<li>${esc(s.instruction)}</li>`).join("");
+      const missingCount = (r.ingredients || []).filter((i) => !i.in_pantry).length;
+
+      openModal(
+        r.title,
+        `${imgHtml}
+         <div class="badges" style="justify-content:flex-start;margin-bottom:10px;">${metaBadges}</div>
+         <div class="row-actions" style="flex-wrap:wrap;margin-bottom:12px;">
+           <button class="btn btn-outline btn-sm" style="width:auto;" onclick="window._toggleRecipeFav(${r.id}, ${!r.is_favorite})">${r.is_favorite ? "★ Favorited" : "☆ Favorite"}</button>
+           <button class="btn btn-outline btn-sm" style="width:auto;" id="edit-recipe-btn">Edit</button>
+           ${missingCount > 0 ? `<button class="btn btn-keep btn-sm" onclick="window._addMissingRecipe(${r.id})">+ Add ${missingCount} Missing to Grocery</button>` : ""}
+           <button class="btn btn-red btn-sm" onclick="window._deleteRecipe(${r.id})">Delete</button>
+         </div>
+         <h3>Ingredients</h3>
+         <div class="mt-6">${ingHtml}</div>
+         ${stepHtml ? `<hr class="divider mt-16"><h3>Directions</h3><ol class="step-list mt-8">${stepHtml}</ol>` : ""}
+         ${r.notes ? `<hr class="divider mt-16"><h3>Notes</h3><p class="muted mt-6" style="white-space:pre-line;">${esc(r.notes)}</p>` : ""}
+         ${r.source ? `<p class="muted mt-12">Source: ${esc(r.source)}</p>` : ""}`
+      );
+      document.getElementById("edit-recipe-btn").addEventListener("click", () => openRecipeFormModal(r));
+    } catch (e) {
+      showToast(e.message);
+    }
+  };
+
+  window._toggleRecipeFav = async (id, fav) => {
+    await apiFetch(`api/recipes/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_favorite: fav }),
+    });
+    loadRecipesTab();
+    window._openRecipeDetail(id);
+  };
+
+  window._addMissingRecipe = async (id) => {
+    try {
+      const res = await apiFetch(`api/recipes/${id}/missing-to-grocery`, { method: "POST" });
+      showToast(res.message);
+      loadGrocery();
+    } catch (e) {
+      showToast(e.message);
+    }
+  };
+
+  window._deleteRecipe = async (id) => {
+    if (!confirm("Delete this recipe?")) return;
+    await apiFetch(`api/recipes/${id}`, { method: "DELETE" });
+    closeModal();
+    showToast("Recipe deleted.");
+    loadRecipesTab();
+  };
+
+  document.getElementById("recipe-import-btn").addEventListener("click", openImportKeeperModal);
+  document.getElementById("recipe-new-btn").addEventListener("click", () => openRecipeFormModal(null, state.recipeSearch));
+
+  // ===================== GROCERY & GOOGLE KEEP SYNC =====================
+  document.getElementById("grocery-input").addEventListener("input", (e) => {
+    const q = e.target.value.trim();
+    updateMatchBox("grocery-matches", q, {
+      actionLabel: "+ Grocery",
+      onSelect: async (item) => {
+        const qty = Number(document.getElementById("grocery-qty").value || 1);
+        const res = await apiFetch("api/grocery", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            item_id: item.id,
+            item_name: item.name,
+            package_size: item.package_size || null,
+            unit: item.unit || "each",
+            quantity: qty,
+            sync_now: true,
+          }),
+        });
+        document.getElementById("grocery-input").value = "";
+        document.getElementById("grocery-matches").classList.add("hidden");
+        showToast(res.message);
+        loadGrocery();
+      },
+      extraCreateButtons: (val) => [
+        {
+          label: `+ Add "${val}" directly to Grocery`,
+          onClick: () => document.getElementById("grocery-add-form").requestSubmit(),
+        },
+        {
+          label: `+ Create "${val}" in Pantry`,
+          onClick: () => jumpToCreateItem(val),
+        },
+      ],
+    });
+  });
+
   async function loadGrocery() {
     try {
       const data = await apiFetch("api/grocery");
@@ -722,7 +1306,7 @@
       el.innerHTML = data.items.map((g) => `
         <div class="grocery-row ${g.status === "done" ? "done" : ""}">
           <div>
-            <div class="g-name">${esc(g.item_name)}${g.quantity > 1 ? ` × ${g.quantity}` : ""}</div>
+            <div class="g-name">${esc(g.item_name)}${sizeBadge(g.package_size)}${g.quantity > 1 ? ` × ${g.quantity}` : ""}</div>
             <div class="muted">${g.ha_synced ? "Synced to Keep ✓" : g.last_error ? `Sync error: ${esc(g.last_error)}` : "Pending sync"}</div>
           </div>
           <div class="row-actions">
@@ -745,10 +1329,11 @@
     const res = await apiFetch("api/grocery", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ item_name: name, quantity: qty, sync_now: true }),
+      body: JSON.stringify({ item_name: name, quantity: qty, unit: "each", sync_now: true }),
     });
     document.getElementById("grocery-input").value = "";
-    document.getElementById("grocery-qty").value = 1;
+    document.getElementById("grocery-qty").value = "1";
+    document.getElementById("grocery-matches").classList.add("hidden");
     showToast(res.message);
     loadGrocery();
   });
@@ -778,7 +1363,7 @@
           <p class="muted mt-6">${esc(m.quick_steps || "")}</p>
           ${(m.missing_ingredients || []).length
             ? `<div class="row-actions mt-8">${m.missing_ingredients.map((mi) =>
-                `<button class="missing-pill" onclick="window._addMissing('${esc(mi).replace(/'/g, "\\'")}')">+ Keep: ${esc(mi)}</button>`
+                `<button class="missing-pill" onclick="window._addMissing('${jsEsc(mi)}')">+ Keep: ${esc(mi)}</button>`
               ).join("")}</div>`
             : `<span class="badge b-green mt-8">You have everything!</span>`}
         </div>`).join("");
@@ -790,7 +1375,7 @@
     const res = await apiFetch("api/grocery", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ item_name: name, quantity: 1, sync_now: true }),
+      body: JSON.stringify({ item_name: name, quantity: 1, unit: "each", sync_now: true }),
     });
     showToast(res.message);
     loadGrocery();
@@ -885,9 +1470,7 @@
     msg.textContent = "Testing…";
     try {
       const res = await apiFetch("api/settings/test-ha", { method: "POST" });
-      msg.textContent = res.connected
-        ? `Connected! Found ${(res.todo_entities || []).length} todo list(s).`
-        : res.message;
+      msg.textContent = res.connected ? `Connected! Found ${(res.todo_entities || []).length} todo list(s).` : res.message;
       const sel = document.getElementById("set-todo-select");
       if ((res.todo_entities || []).length) {
         sel.innerHTML = res.todo_entities
@@ -925,7 +1508,7 @@
   });
 
   async function refreshAll() {
-    await Promise.all([loadZones(), loadPantry(), loadSettings()]);
+    await Promise.all([loadZones(), loadPantry(), loadSettings(), refreshAllItemsCache()]);
   }
 
   // Dark / Light / Auto Theme Controller
@@ -939,17 +1522,11 @@
 
   function applyTheme(pref) {
     const mode = pref === "dark" || pref === "light" ? pref : "auto";
-    if (mode === "auto") {
-      delete document.documentElement.dataset.theme;
-    } else {
-      document.documentElement.dataset.theme = mode;
-    }
-    try {
-      localStorage.setItem(THEME_KEY, mode);
-    } catch (e) {}
+    if (mode === "auto") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = mode;
+    try { localStorage.setItem(THEME_KEY, mode); } catch (e) {}
 
-    const active = effectiveTheme(mode);
-    const isDark = active === "dark";
+    const isDark = effectiveTheme(mode) === "dark";
     const meta = document.getElementById("meta-theme-color");
     if (meta) meta.setAttribute("content", isDark ? "#0B1120" : "#0F766E");
 
@@ -969,8 +1546,7 @@
 
   function toggleThemeQuick() {
     const currentPref = localStorage.getItem(THEME_KEY) || "auto";
-    const next = effectiveTheme(currentPref) === "dark" ? "light" : "dark";
-    applyTheme(next);
+    applyTheme(effectiveTheme(currentPref) === "dark" ? "light" : "dark");
   }
 
   document.getElementById("theme-toggle-btn")?.addEventListener("click", toggleThemeQuick);

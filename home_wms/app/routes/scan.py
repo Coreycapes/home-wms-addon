@@ -85,7 +85,7 @@ def resolve_scan_code(code: str) -> dict:
         if zone_row:
             lots = conn.execute(
                 """
-                SELECT sl.*, i.name AS item_name, i.unit AS item_unit, i.par_level AS item_par_level
+                SELECT sl.*, i.name AS item_name, i.package_size AS item_package_size, i.unit AS item_unit, i.par_level AS item_par_level
                 FROM stock_lots sl
                 JOIN items i ON i.id = sl.item_id
                 WHERE sl.zone_id = ? AND sl.status != 'consumed'

@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api/grocery", tags=["grocery"])
 
 class GroceryCreate(BaseModel):
     item_name: str = Field(..., min_length=1, max_length=140)
+    package_size: Optional[str] = None
     quantity: float = 1
     unit: str = "pcs"
     item_id: Optional[int] = None
@@ -50,19 +51,20 @@ async def add_grocery_item(payload: GroceryCreate) -> dict:
     settings = load_settings()
     now = utc_now_iso()
     with db_session() as conn:
+        clean_size = (payload.package_size or "").strip() or None
         existing = conn.execute(
-            "SELECT * FROM grocery_queue WHERE LOWER(item_name) = LOWER(?) AND status = 'pending' LIMIT 1",
-            (payload.item_name.strip(),),
+            "SELECT * FROM grocery_queue WHERE LOWER(item_name) = LOWER(?) AND LOWER(COALESCE(package_size, '')) = LOWER(?) AND status = 'pending' LIMIT 1",
+            (payload.item_name.strip(), clean_size or ""),
         ).fetchone()
         if existing:
             return {"duplicate": True, "item": dict(existing), "message": f"{payload.item_name} is already on the list."}
 
         cur = conn.execute(
             """
-            INSERT INTO grocery_queue (item_id, item_name, quantity, unit, status, ha_synced, ha_todo_entity, created_at)
-            VALUES (?, ?, ?, ?, 'pending', 0, ?, ?)
+            INSERT INTO grocery_queue (item_id, item_name, package_size, quantity, unit, status, ha_synced, ha_todo_entity, created_at)
+            VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?)
             """,
-            (payload.item_id, payload.item_name.strip(), payload.quantity, payload.unit, settings.ha_todo_entity, now),
+            (payload.item_id, payload.item_name.strip(), clean_size, payload.quantity, payload.unit, settings.ha_todo_entity, now),
         )
         entry_id = int(cur.lastrowid)
 
@@ -70,7 +72,7 @@ async def add_grocery_item(payload: GroceryCreate) -> dict:
         message = f"Added '{payload.item_name}' to grocery list."
         if payload.sync_now and settings.ha_configured() and settings.ha_todo_entity:
             client = HomeAssistantClient(settings)
-            label = format_grocery_label(payload.item_name.strip(), payload.quantity, payload.unit)
+            label = format_grocery_label(payload.item_name.strip(), payload.quantity, payload.unit, clean_size)
             try:
                 res = await client.add_todo_item(settings.ha_todo_entity, label)
                 ha_synced = True

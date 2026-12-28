@@ -21,6 +21,29 @@
   <link rel="stylesheet" href="static/styles.css">
 </head>
 <body>
+  <datalist id="size-presets">
+    <option value="250ml"></option>
+    <option value="500ml"></option>
+    <option value="750ml"></option>
+    <option value="1L"></option>
+    <option value="2L"></option>
+    <option value="12oz"></option>
+    <option value="16oz"></option>
+    <option value="500g"></option>
+    <option value="1kg"></option>
+    <option value="Family Pack"></option>
+  </datalist>
+  <datalist id="unit-presets">
+    <option value="each"></option>
+    <option value="pcs"></option>
+    <option value="box"></option>
+    <option value="can"></option>
+    <option value="jar"></option>
+    <option value="bottle"></option>
+    <option value="bag"></option>
+    <option value="container"></option>
+  </datalist>
+
   <div class="app-shell">
     <!-- Desktop / Tablet Side Rail -->
     <aside class="side-rail">
@@ -46,6 +69,10 @@
         <button class="nav-btn" data-tab="scan">
           <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span>
           <span class="nav-label">Scan</span>
+        </button>
+        <button class="nav-btn" data-tab="recipes">
+          <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
+          <span class="nav-label">Recipes</span>
         </button>
         <button class="nav-btn" data-tab="grocery">
           <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></span>
@@ -94,7 +121,7 @@
         </div>
 
         <div class="search-row">
-          <input type="search" id="pantry-search" placeholder="Search items, barcodes, zones…">
+          <input type="search" id="pantry-search" placeholder="Search items, sizes (1L, 500ml), barcodes, zones…">
           <select id="pantry-zone-select" aria-label="Filter by zone">
             <option value="">All Zones</option>
           </select>
@@ -109,6 +136,7 @@
         </div>
 
         <div id="items-list" class="card-list"></div>
+        <div id="pantry-create-prompt" class="mt-12"></div>
       </section>
 
       <!-- TAB 2: SNAP & LOG -->
@@ -132,8 +160,17 @@
           <p class="muted">Creates a dated container with a compact 14×40 mm QR sticker.</p>
           <form id="leftover-form" class="form-stack">
             <label>What is it?
-              <input type="text" id="lo-name" placeholder="e.g., Beef Chili, Lasagna, Chicken Soup" required>
+              <input type="text" id="lo-name" autocomplete="off" placeholder="e.g., Beef Chili, Lasagna, Chicken Soup" required>
             </label>
+            <div id="lo-matches" class="match-box hidden"></div>
+            <div class="two-col">
+              <label>Quantity
+                <input type="number" id="lo-qty" value="1" step="any" min="0.01" inputmode="decimal">
+              </label>
+              <label>Container Size (optional)
+                <input type="text" id="lo-size" list="size-presets" placeholder="e.g., 500ml, 1L">
+              </label>
+            </div>
             <div class="two-col">
               <label>Storage
                 <select id="lo-storage">
@@ -196,30 +233,34 @@
           <h2>Add Item Manually</h2>
           <form id="manual-item-form" class="form-stack">
             <label>Item Name
-              <input type="text" id="mi-name" placeholder="e.g., Whole Milk" required>
+              <input type="text" id="mi-name" autocomplete="off" placeholder="e.g., Apple Butternut Squash Soup" required>
             </label>
+            <div id="mi-matches" class="match-box hidden"></div>
             <div class="two-col">
               <label>Quantity
-                <input type="number" id="mi-qty" value="1" step="0.5" min="0.1">
+                <input type="number" id="mi-qty" value="1" step="any" min="0.01" inputmode="decimal">
               </label>
               <label>Unit
-                <input type="text" id="mi-unit" value="pcs" placeholder="pcs, gal, box">
+                <input type="text" id="mi-unit" value="each" list="unit-presets" placeholder="each, pcs, box">
               </label>
             </div>
             <div class="two-col">
+              <label>Size (optional)
+                <input type="text" id="mi-size" list="size-presets" placeholder="e.g., 1L, 500ml, 12oz">
+              </label>
               <label>Zone / Bin
                 <select id="mi-zone"></select>
               </label>
-              <label>UPC Barcode (optional)
-                <input type="text" id="mi-barcode" placeholder="Optional">
-              </label>
             </div>
+            <label>UPC Barcode (optional)
+              <input type="text" id="mi-barcode" placeholder="Optional">
+            </label>
             <div class="two-col">
               <label>Par Level (Keep at least)
-                <input type="number" id="mi-par" value="1" step="1" min="0">
+                <input type="number" id="mi-par" value="1" step="any" min="0" inputmode="decimal">
               </label>
               <label>Restock Qty (Buy)
-                <input type="number" id="mi-restock" value="1" step="1" min="1">
+                <input type="number" id="mi-restock" value="1" step="any" min="0.01" inputmode="decimal">
               </label>
             </div>
             <div class="two-col">
@@ -232,7 +273,7 @@
             </div>
             <div class="two-col">
               <label>Price ($)
-                <input type="number" id="mi-price" step="0.01" min="0" placeholder="4.29">
+                <input type="number" id="mi-price" step="0.01" min="0" inputmode="decimal" placeholder="4.29">
               </label>
               <label>Store
                 <input type="text" id="mi-store" placeholder="e.g., Costco">
@@ -252,9 +293,10 @@
 
         <div class="card">
           <div class="search-row">
-            <input type="text" id="scan-code-input" placeholder="Short code (e.g., A7K2)">
+            <input type="search" id="scan-code-input" autocomplete="off" placeholder="QR code (A7K2) or search item name/size…">
             <button type="button" class="btn btn-teal" id="scan-go-btn">Open</button>
           </div>
+          <div id="scan-matches" class="match-box hidden mt-8"></div>
           <button type="button" class="btn btn-outline mt-8" id="qr-camera-btn">Start Camera QR Scanner</button>
           <div id="qr-camera-box" class="camera-box hidden"></div>
         </div>
@@ -262,7 +304,33 @@
         <div id="scan-result" class="mt-12"></div>
       </section>
 
-      <!-- TAB 4: GROCERY & COOK -->
+      <!-- TAB 4: RECIPES & RECIPE KEEPER PRO -->
+      <section id="tab-recipes" class="tab-panel">
+        <header class="top-bar">
+          <h1>Recipes</h1>
+          <div class="top-bar-actions">
+            <button type="button" class="btn btn-outline btn-sm" style="width:auto;" id="recipe-new-btn">+ New</button>
+            <button type="button" class="btn btn-teal btn-sm" id="recipe-import-btn">Import Keeper</button>
+          </div>
+        </header>
+
+        <div class="chip-scroll" id="recipe-book-chips"></div>
+
+        <div class="search-row">
+          <input type="search" id="recipe-search" placeholder="Search recipes, ingredients, course…">
+        </div>
+
+        <div class="chip-scroll" id="recipe-filter-chips">
+          <button class="chip active" data-rfilter="">All</button>
+          <button class="chip" data-rfilter="cookable">Ready to Cook</button>
+          <button class="chip" data-rfilter="favorite">Favorites</button>
+        </div>
+
+        <div id="recipes-list" class="card-list"></div>
+        <div id="recipes-create-prompt" class="mt-12"></div>
+      </section>
+
+      <!-- TAB 5: GROCERY & COOK -->
       <section id="tab-grocery" class="tab-panel">
         <header class="top-bar">
           <h1>Grocery List</h1>
@@ -273,10 +341,11 @@
 
         <div class="card">
           <form id="grocery-add-form" class="search-row">
-            <input type="text" id="grocery-input" placeholder="Add grocery item…" required>
-            <input type="number" id="grocery-qty" value="1" min="1" step="1" style="max-width:74px;">
+            <input type="search" id="grocery-input" autocomplete="off" placeholder="Search pantry or add grocery item…" required>
+            <input type="number" id="grocery-qty" value="1" min="0.01" step="any" inputmode="decimal" style="max-width:74px;">
             <button type="submit" class="btn btn-teal">Add</button>
           </form>
+          <div id="grocery-matches" class="match-box hidden mt-8"></div>
           <div id="grocery-list" class="mt-12"></div>
         </div>
 
@@ -293,7 +362,7 @@
         </div>
       </section>
 
-      <!-- TAB 5: ZONES & SETTINGS -->
+      <!-- TAB 6: ZONES & SETTINGS -->
       <section id="tab-settings" class="tab-panel">
         <header class="top-bar">
           <h1>Zones &amp; Settings</h1>
@@ -403,32 +472,36 @@
       </section>
     </main>
 
-    <!-- Mobile Bottom Navigation Bar (Material You) -->
+    <!-- Mobile Bottom Navigation Bar (Material You, 6 compact items) -->
     <nav class="bottom-nav">
       <button class="nav-btn active" data-tab="pantry">
-        <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+        <span class="nav-pill"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
         <span class="nav-label">Pantry</span>
       </button>
       <button class="nav-btn" data-tab="add">
-        <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+        <span class="nav-pill"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
         <span class="nav-label">Snap</span>
       </button>
       <button class="nav-btn" data-tab="scan">
-        <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span>
+        <span class="nav-pill"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span>
         <span class="nav-label">Scan</span>
       </button>
+      <button class="nav-btn" data-tab="recipes">
+        <span class="nav-pill"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
+        <span class="nav-label">Recipes</span>
+      </button>
       <button class="nav-btn" data-tab="grocery">
-        <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></span>
+        <span class="nav-pill"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></span>
         <span class="nav-label">Grocery</span>
       </button>
       <button class="nav-btn" data-tab="settings">
-        <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+        <span class="nav-pill"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
         <span class="nav-label">Settings</span>
       </button>
     </nav>
   </div>
 
-  <!-- Modal for Item Details / Label Preview / Price History -->
+  <!-- Modal for Item Details / Label Preview / Price History / Recipes -->
   <div id="modal-backdrop" class="modal-backdrop hidden">
     <div class="modal-sheet">
       <div class="modal-top">

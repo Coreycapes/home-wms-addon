@@ -15,10 +15,12 @@ router = APIRouter(prefix="/api/leftovers", tags=["leftovers"])
 
 class LeftoverCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
+    package_size: Optional[str] = None
     storage: str = "fridge"  # "fridge" or "freezer"
     zone_id: Optional[int] = None
     shelf_life_days: Optional[int] = None
     quantity: float = 1
+    unit: str = "each"
     notes: Optional[str] = None
 
 
@@ -44,9 +46,10 @@ def create_leftover(payload: LeftoverCreate) -> dict:
                 ).fetchone()
             zone_id = int(zr["id"]) if zr else None
 
+        clean_size = (payload.package_size or "").strip()
         existing = conn.execute(
-            "SELECT * FROM items WHERE LOWER(name) = LOWER(?) LIMIT 1",
-            (payload.name.strip(),),
+            "SELECT * FROM items WHERE LOWER(name) = LOWER(?) AND LOWER(COALESCE(package_size, '')) = LOWER(?) LIMIT 1",
+            (payload.name.strip(), clean_size),
         ).fetchone()
         if existing:
             item_id = int(existing["id"])
@@ -54,15 +57,17 @@ def create_leftover(payload: LeftoverCreate) -> dict:
             icur = conn.execute(
                 """
                 INSERT INTO items (
-                    name, category, zone_id, unit, par_level, restock_qty,
+                    name, package_size, category, zone_id, unit, par_level, restock_qty,
                     default_shelf_life_days, open_shelf_life_days, auto_restock,
                     notes, created_at, updated_at
-                ) VALUES (?, ?, ?, 'container', 0, 1, ?, ?, 0, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, 0, ?, ?, ?)
                 """,
                 (
                     payload.name.strip(),
+                    clean_size or None,
                     category,
                     zone_id,
+                    (payload.unit or "each").strip() or "each",
                     shelf_days,
                     shelf_days,
                     "Leftover / Meal prep",

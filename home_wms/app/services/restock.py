@@ -10,12 +10,19 @@ from app.database import utc_now_iso
 from app.services.ha_client import HomeAssistantClient
 
 
-def format_grocery_label(name: str, quantity: float, unit: str = "pcs") -> str:
+def format_grocery_label(
+    name: str,
+    quantity: float,
+    unit: str = "pcs",
+    package_size: str | None = None,
+) -> str:
+    clean_size = (package_size or "").strip()
+    display_name = f"{name} ({clean_size})" if clean_size else name
     qty = float(quantity or 1)
     qty_str = str(int(qty)) if qty.is_integer() else f"{qty:.1f}"
     if qty > 1:
-        return f"{name} (x{qty_str})"
-    return name
+        return f"{display_name} (x{qty_str})"
+    return display_name
 
 
 def get_item_active_qty(conn: sqlite3.Connection, item_id: int) -> float:
@@ -82,14 +89,15 @@ async def evaluate_item_restock(
             "message": f"{item['name']} is already on your grocery list.",
         }
 
+    item_size = (item["package_size"] or "").strip() or None
     now = utc_now_iso()
     cur = conn.execute(
         """
         INSERT INTO grocery_queue
-            (item_id, item_name, quantity, unit, status, ha_synced, ha_todo_entity, created_at)
-        VALUES (?, ?, ?, ?, 'pending', 0, ?, ?)
+            (item_id, item_name, package_size, quantity, unit, status, ha_synced, ha_todo_entity, created_at)
+        VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?)
         """,
-        (item_id, item["name"], restock_qty, item["unit"], target_entity, now),
+        (item_id, item["name"], item_size, restock_qty, item["unit"], target_entity, now),
     )
     entry_id = int(cur.lastrowid)
 
@@ -98,7 +106,7 @@ async def evaluate_item_restock(
 
     client = ha_client or HomeAssistantClient(settings)
     if settings.auto_sync_ha and target_entity and client.configured:
-        label = format_grocery_label(item["name"], restock_qty, item["unit"])
+        label = format_grocery_label(item["name"], restock_qty, item["unit"], item_size)
         try:
             res = await client.add_todo_item(target_entity, label)
             ha_synced = True
@@ -166,7 +174,7 @@ async def sync_pending_grocery_queue(
     errors: list[str] = []
 
     for row in pending:
-        label = format_grocery_label(row["item_name"], row["quantity"], row["unit"])
+        label = format_grocery_label(row["item_name"], row["quantity"], row["unit"], row["package_size"])
         try:
             res = await client.add_todo_item(target_entity, label)
             conn.execute(

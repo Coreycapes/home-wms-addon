@@ -46,6 +46,17 @@ def get_settings_path() -> Path:
     return get_data_dir() / "settings.json"
 
 
+def get_recipe_images_dir() -> Path:
+    env_dir = os.environ.get("HOME_WMS_RECIPE_IMAGES_DIR")
+    if env_dir:
+        p = Path(env_dir)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    p = get_data_dir() / "recipe_images"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
 def is_supervisor_mode() -> bool:
     return bool(os.environ.get("SUPERVISOR_TOKEN"))
 

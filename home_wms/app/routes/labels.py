@@ -23,7 +23,7 @@ def _base_url(request: Request) -> str:
 def _build_lot_png(conn, lot_id: int, base_url: str) -> tuple[bytes, str]:
     row = conn.execute(
         """
-        SELECT sl.*, i.name AS item_name
+        SELECT sl.*, i.name AS item_name, i.package_size AS item_package_size
         FROM stock_lots sl
         JOIN items i ON i.id = sl.item_id
         WHERE sl.id = ?
@@ -39,8 +39,10 @@ def _build_lot_png(conn, lot_id: int, base_url: str) -> tuple[bytes, str]:
     badge = f"QR: {row['short_code']}"
     if row["is_leftover"]:
         badge = f"LEFTOVER · {row['short_code']}"
-    png = render_qr_label_png(short_url, row["item_name"], subtitle, badge)
-    return png, f"{row['item_name']} ({row['short_code']})"
+    size_str = (row["item_package_size"] or "").strip()
+    display_title = f"{row['item_name']} ({size_str})" if size_str else row["item_name"]
+    png = render_qr_label_png(short_url, display_title, subtitle, badge)
+    return png, f"{display_title} ({row['short_code']})"
 
 
 @router.get("/lot/{lot_id}.png")
