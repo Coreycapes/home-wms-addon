@@ -6,17 +6,44 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 import httpx
 
-from app.config import load_settings
+from app.config import is_supervisor_mode, load_settings
 from app.database import db_session
 from app.services.label_renderer import render_qr_label_png, send_to_printer_bridge
 
 router = APIRouter(prefix="/api/labels", tags=["labels"])
 
 
+def _extract_host(raw: str) -> str:
+    val = (raw or "").split(",")[0].strip()
+    if not val:
+        return ""
+    if val.startswith("["):
+        # IPv6 literal like [::1]:8123
+        end = val.find("]")
+        return val[: end + 1] if end != -1 else val
+    return val.split(":")[0].strip()
+
+
 def _base_url(request: Request) -> str:
     settings = load_settings()
     if settings.public_base_url.strip():
         return settings.public_base_url.strip().rstrip("/")
+
+    # When viewed through Home Assistant Ingress (port 8123 / x-ingress-path),
+    # route scanned QR stickers permanently to the add-on's direct LAN port 8099
+    # so phone cameras never hit HA Core (404: Not Found) or expiring Ingress tokens.
+    ingress_path = request.headers.get("x-ingress-path", "")
+    raw_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    via_ingress = (
+        bool(ingress_path)
+        or is_supervisor_mode()
+        or request.url.port == 8123
+        or ":8123" in raw_host
+    )
+    if via_ingress:
+        host = _extract_host(raw_host) or (request.url.hostname or "homeassistant.local")
+        return f"http://{host}:8099"
+
     return str(request.base_url).rstrip("/")
 
 
@@ -51,6 +78,21 @@ def _build_lot_png(conn, lot_id: int, base_url: str) -> tuple[bytes, str]:
     display_title = f"{row['item_name']} ({size_str})" if size_str else row["item_name"]
     png = render_qr_label_png(short_url, display_title, subtitle, badge)
     return png, f"{display_title} ({row['short_code']})"
+
+
+@router.get("/lot/{lot_id}/info")
+def get_lot_label_info(lot_id: int, request: Request) -> dict:
+    base = _base_url(request)
+    with db_session() as conn:
+        row = conn.execute("SELECT id, short_code FROM stock_lots WHERE id = ?", (lot_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Lot not found.")
+    return {
+        "lot_id": row["id"],
+        "short_code": row["short_code"],
+        "qr_url": f"{base}/c/{row['short_code']}",
+        "label_png_url": f"api/labels/lot/{lot_id}.png",
+    }
 
 
 @router.get("/lot/{lot_id}.png")

@@ -44,6 +44,32 @@ def _fit_text(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, m
     return truncated.rstrip() + "…"
 
 
+def wrap_title_two_lines(
+    draw: ImageDraw.ImageDraw,
+    title: str,
+    font: ImageFont.ImageFont,
+    max_width: int,
+) -> tuple[str, str]:
+    """Wrap title across up to 2 lines without ever reordering words."""
+    words = (title or "Item").split()
+    line1 = ""
+    line2 = ""
+    line1_done = False
+    for w in words:
+        if not line1_done:
+            candidate = (line1 + " " + w).strip()
+            if not line1 or draw.textlength(candidate, font=font) <= max_width:
+                line1 = candidate
+                continue
+            line1_done = True
+        line2 = (line2 + " " + w).strip()
+    if line1:
+        line1 = _fit_text(draw, line1, font, max_width)
+    if line2:
+        line2 = _fit_text(draw, line2, font, max_width)
+    return line1 or "Item", line2
+
+
 def render_qr_label_png(
     qr_url: str,
     title: str,
@@ -72,28 +98,18 @@ def render_qr_label_png(
     text_x = 114
     max_w = LABEL_WIDTH_PX - text_x - 8
 
-    font_title = _load_font(22, bold=True)
-    font_sub = _load_font(15, bold=False)
+    font_title = _load_font(19, bold=True)
+    font_sub = _load_font(14, bold=False)
     font_badge = _load_font(12, bold=True)
 
-    # Split title cleanly across up to 2 short lines if needed
-    words = (title or "Item").split()
-    line1 = ""
-    line2 = ""
-    for w in words:
-        candidate = (line1 + " " + w).strip()
-        if draw.textlength(candidate, font=font_title) <= max_w:
-            line1 = candidate
-        else:
-            line2 = (line2 + " " + w).strip()
+    line1, line2 = wrap_title_two_lines(draw, title, font_title, max_w)
     if line2:
-        line2 = _fit_text(draw, line2, font_title, max_w)
         draw.text((text_x, 12), line1, fill="black", font=font_title)
-        draw.text((text_x, 38), line2, fill="black", font=font_title)
-        sub_y = 70
+        draw.text((text_x, 36), line2, fill="black", font=font_title)
+        sub_y = 65
     else:
-        draw.text((text_x, 20), _fit_text(draw, line1 or title, font_title, max_w), fill="black", font=font_title)
-        sub_y = 54
+        draw.text((text_x, 20), line1, fill="black", font=font_title)
+        sub_y = 52
 
     if subtitle:
         draw.text((text_x, sub_y), _fit_text(draw, subtitle, font_sub, max_w), fill="black", font=font_sub)

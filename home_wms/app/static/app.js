@@ -396,17 +396,25 @@
     );
   };
 
-  window._showLotLabel = (lotId, title, code) => {
+  window._showLotLabel = async (lotId, title, code) => {
     const imgUrl = apiUrl(`api/labels/lot/${lotId}.png?t=${Date.now()}`);
     openModal(
       `QR Label: ${title}`,
-      `<p class="muted">Formatted for Nelko P21 (14×40 mm @ 203 DPI). Short code: <strong>${esc(code)}</strong></p>
+      `<p class="muted">14×40 mm @ 203 DPI · Short code: <strong>${esc(code)}</strong></p>
        <img src="${imgUrl}" class="label-preview" alt="QR Label">
+       <p id="qr-target-url" class="muted" style="text-align:center;font-size:12px;word-break:break-all;margin-top:4px;"></p>
        <div class="row-actions" style="justify-content:center;margin-top:12px;">
          <a class="btn btn-outline" style="width:auto;" href="${imgUrl}" download="label-${esc(code)}.png">Download PNG</a>
-         <button class="btn btn-teal" onclick="window._printLot(${lotId})">Print to P21</button>
+         <button class="btn btn-teal" onclick="window._printLot(${lotId})">Print</button>
        </div>`
     );
+    try {
+      const info = await apiFetch(`api/labels/lot/${lotId}/info`);
+      const targetEl = document.getElementById("qr-target-url");
+      if (targetEl && info && info.qr_url) {
+        targetEl.innerHTML = `Scans to: <a href="${esc(info.qr_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--teal);">${esc(info.qr_url)}</a>`;
+      }
+    } catch (e) {}
   };
 
   window._printLot = async (lotId) => {
