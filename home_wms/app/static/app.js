@@ -69,6 +69,8 @@
     const act = btn.dataset.action;
     if (act === "show-bin-label") {
       window._showBinLabel(Number(btn.dataset.zoneId), btn.dataset.name || "", btn.dataset.code || "");
+    } else if (act === "delete-zone") {
+      window._deleteZone(Number(btn.dataset.zoneId), btn.dataset.name || "");
     } else if (act === "show-lot-label") {
       window._showLotLabel(Number(btn.dataset.lotId), btn.dataset.title || "", btn.dataset.code || "");
     } else if (act === "jump-create-item") {
@@ -389,6 +391,7 @@
               </div>
               <div class="row-actions">
                 <button class="btn btn-outline btn-sm" style="width:auto;" data-action="show-bin-label" data-zone-id="${node.id}" data-name="${esc(node.name)}" data-code="${esc(node.short_code)}">Bin QR</button>
+                <button class="btn btn-red btn-sm" data-action="delete-zone" data-zone-id="${node.id}" data-name="${esc(node.name)}">Delete</button>
               </div>
             </div>`;
           for (const ch of node.children || []) html += renderNode(ch, true);
@@ -407,6 +410,20 @@
       state.allItems = data.items || [];
     } catch (e) {}
   }
+
+  window._deleteZone = async (zoneId, name) => {
+    if (!confirm(`Delete "${name}"? Items inside will stay in your pantry (unassigned), and any sub-bins will move to top-level.`)) return;
+    try {
+      await apiFetch(`api/zones/${zoneId}`, { method: "DELETE" });
+      if (String(state.currentZoneId) === String(zoneId)) {
+        state.currentZoneId = "";
+      }
+      showToast(`Deleted "${name}".`);
+      await Promise.all([loadZones(), loadPantry()]);
+    } catch (e) {
+      showToast(`Delete failed: ${e.message}`);
+    }
+  };
 
   window._showBinLabel = (zoneId, name, code) => {
     const imgUrl = apiUrl(`api/labels/bin/${zoneId}.png?t=${Date.now()}`);
