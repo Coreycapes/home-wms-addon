@@ -63,20 +63,24 @@ def _build_lot_png(conn, lot_id: int, base_url: str) -> tuple[bytes, str]:
     short_url = f"{base_url}/c/{row['short_code']}"
     exp = row["opened_expiry_date"] or row["expiry_date"]
     made = row["date_made"] if "date_made" in row.keys() else None
+    size_str = (row["item_package_size"] or "").strip()
+    sub_parts = []
+    if size_str:
+        sub_parts.append(size_str)
     if exp:
-        subtitle = f"Exp: {exp[:10]}"
+        sub_parts.append(f"Exp: {exp[:10]}")
     elif made:
-        subtitle = f"Made: {made[:10]}"
-    else:
-        subtitle = row["notes"] or ""
+        sub_parts.append(f"Made: {made[:10]}")
+    elif (row["notes"] or "").strip():
+        sub_parts.append(row["notes"].strip())
+    subtitle = " · ".join(sub_parts)
     badge = f"QR: {row['short_code']}"
     if made and exp:
         badge = f"Made {made[:10]} · {row['short_code']}"
     elif row["is_leftover"]:
         badge = f"LEFTOVER · {row['short_code']}"
-    size_str = (row["item_package_size"] or "").strip()
     display_title = f"{row['item_name']} ({size_str})" if size_str else row["item_name"]
-    png = render_qr_label_png(short_url, display_title, subtitle, badge)
+    png = render_qr_label_png(short_url, row["item_name"], subtitle, badge)
     return png, f"{display_title} ({row['short_code']})"
 
 

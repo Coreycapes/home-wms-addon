@@ -11,9 +11,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 from app.config import AppSettings
 
-# 14 x 40 mm @ 203 DPI (~8 dots/mm) -> 320 x 112 px landscape
+# 14 x 40 mm Nelko P21 exact 1:1 printhead geometry @ ~203 DPI -> 320 x 96 px landscape
 LABEL_WIDTH_PX = 320
-LABEL_HEIGHT_PX = 112
+LABEL_HEIGHT_PX = 96
 
 
 def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -76,50 +76,59 @@ def render_qr_label_png(
     subtitle: str = "",
     badge: str = "",
 ) -> bytes:
-    """Render a crisp 1-bit friendly 320x112 px (14x40 mm @ 203 DPI) label PNG."""
+    """Render a crisp 1:1 320x96 px (exact Nelko P21 96-dot head) 1-bit monochrome PNG."""
     img = Image.new("RGB", (LABEL_WIDTH_PX, LABEL_HEIGHT_PX), "white")
     draw = ImageDraw.Draw(img)
 
-    # Compact QR code on the left (maximizes readability on 14 mm tall tape)
+    # Render QR code at an exact integer box_size (zero fractional rescaling -> uniform crisp modules)
     qr = qrcode.QRCode(
         version=None,
         error_correction=qrcode.constants.ERROR_CORRECT_M,
-        box_size=3,
-        border=1,
+        box_size=1,
+        border=2,
     )
     qr.add_data(qr_url)
     qr.make(fit=True)
+    modules_with_border = qr.modules_count + 4
+    qr_box = max(2, 92 // modules_with_border)
+    qr.box_size = qr_box
     qr_img = qr.make_image(fill_color="black", back_color="white").convert("RGB")
-    qr_size = 96
-    qr_img = qr_img.resize((qr_size, qr_size), Image.Resampling.NEAREST)
-    img.paste(qr_img, (8, (LABEL_HEIGHT_PX - qr_size) // 2))
+    qr_x = 4
+    qr_y = (LABEL_HEIGHT_PX - qr_img.height) // 2
+    img.paste(qr_img, (qr_x, qr_y))
 
-    # Text block on the right
-    text_x = 114
-    max_w = LABEL_WIDTH_PX - text_x - 8
+    # Text block fills the remaining width (~220px) right of the QR code
+    text_x = qr_x + qr_img.width + 6
+    max_w = LABEL_WIDTH_PX - text_x - 4
 
-    font_title = _load_font(19, bold=True)
-    font_sub = _load_font(14, bold=False)
+    font_title = _load_font(17, bold=True)
+    line1, line2 = wrap_title_two_lines(draw, title, font_title, max_w)
+    if line2.endswith("…"):
+        # Retry slightly tighter so long product names fit cleanly without truncation
+        font_title = _load_font(15, bold=True)
+        line1, line2 = wrap_title_two_lines(draw, title, font_title, max_w)
+
+    # Use bold subtitle so 1-bit thermal output never drops thin 1px glyph strokes
+    font_sub = _load_font(13, bold=True)
     font_badge = _load_font(12, bold=True)
 
-    line1, line2 = wrap_title_two_lines(draw, title, font_title, max_w)
     if line2:
-        draw.text((text_x, 12), line1, fill="black", font=font_title)
-        draw.text((text_x, 36), line2, fill="black", font=font_title)
-        sub_y = 65
-    else:
-        draw.text((text_x, 20), line1, fill="black", font=font_title)
+        draw.text((text_x, 8), line1, fill="black", font=font_title)
+        draw.text((text_x, 28), line2, fill="black", font=font_title)
         sub_y = 52
+    else:
+        draw.text((text_x, 14), line1, fill="black", font=font_title)
+        sub_y = 42
 
     if subtitle:
         draw.text((text_x, sub_y), _fit_text(draw, subtitle, font_sub, max_w), fill="black", font=font_sub)
 
     if badge:
-        draw.text((text_x, 86), _fit_text(draw, badge, font_badge, max_w), fill="black", font=font_badge)
+        draw.text((text_x, 76), _fit_text(draw, badge, font_badge, max_w), fill="black", font=font_badge)
 
     buf = io.BytesIO()
-    # Save crisp 1-bit monochrome PNG ready for thermal printers
-    img.convert("L").point(lambda p: 0 if p < 180 else 255, mode="1").save(buf, format="PNG")
+    # Save crisp 1-bit monochrome PNG ready for exact 1:1 thermal printing
+    img.convert("L").point(lambda p: 0 if p < 190 else 255, mode="1").save(buf, format="PNG")
     return buf.getvalue()
 
 
