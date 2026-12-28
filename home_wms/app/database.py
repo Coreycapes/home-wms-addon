@@ -222,6 +222,13 @@ def init_db() -> None:
                 active INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS sources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT UNIQUE NOT NULL,
+                is_homemade INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
             """
         )
 
@@ -232,7 +239,31 @@ def init_db() -> None:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
         ensure_column("items", "package_size", "TEXT")
+        ensure_column("items", "recipe_title", "TEXT")
+        ensure_column("items", "recipe_url", "TEXT")
+        ensure_column("items", "recipe_id", "INTEGER REFERENCES recipes(id) ON DELETE SET NULL")
+        ensure_column("stock_lots", "date_made", "TEXT")
         ensure_column("grocery_queue", "package_size", "TEXT")
+
+        # Seed default starter sources ("Where it came from") on first run
+        src_count = conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0]
+        if src_count == 0:
+            now_src = utc_now_iso()
+            for s_name, is_hm in [
+                ("Homemade", 1),
+                ("Costco", 0),
+                ("Walmart", 0),
+                ("Target", 0),
+                ("Aldi", 0),
+                ("Trader Joe's", 0),
+                ("Local Grocery", 0),
+                ("Farmers Market", 0),
+                ("Online", 0),
+            ]:
+                conn.execute(
+                    "INSERT OR IGNORE INTO sources (name, is_homemade, created_at) VALUES (?, ?, ?)",
+                    (s_name, is_hm, now_src),
+                )
 
         # Seed default private recipe book on first run
         book_count = conn.execute("SELECT COUNT(*) FROM recipe_books").fetchone()[0]

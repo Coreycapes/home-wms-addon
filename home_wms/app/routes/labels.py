@@ -35,9 +35,17 @@ def _build_lot_png(conn, lot_id: int, base_url: str) -> tuple[bytes, str]:
 
     short_url = f"{base_url}/c/{row['short_code']}"
     exp = row["opened_expiry_date"] or row["expiry_date"]
-    subtitle = f"Exp: {exp[:10]}" if exp else (row["notes"] or "")
+    made = row["date_made"] if "date_made" in row.keys() else None
+    if exp:
+        subtitle = f"Exp: {exp[:10]}"
+    elif made:
+        subtitle = f"Made: {made[:10]}"
+    else:
+        subtitle = row["notes"] or ""
     badge = f"QR: {row['short_code']}"
-    if row["is_leftover"]:
+    if made and exp:
+        badge = f"Made {made[:10]} · {row['short_code']}"
+    elif row["is_leftover"]:
         badge = f"LEFTOVER · {row['short_code']}"
     size_str = (row["item_package_size"] or "").strip()
     display_title = f"{row['item_name']} ({size_str})" if size_str else row["item_name"]

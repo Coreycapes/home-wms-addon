@@ -655,6 +655,57 @@ input:focus, select:focus, textarea:focus {
   color: var(--muted);
 }
 
+.recipe-link-box {
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.recipe-link-box.homemade-active {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+}
+.recipe-link-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.recipe-link-box.homemade-active .recipe-link-title {
+  color: var(--teal);
+}
+.recipe-link-btn {
+  text-decoration: none;
+}
+.source-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 6px 11px;
+  border-radius: 6px;
+}
+.source-pill button {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
 /* Desktop / Tablet Layout */
 @media (min-width: 860px) {
   .side-rail { display: flex; }

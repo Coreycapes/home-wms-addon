@@ -165,26 +165,47 @@
             <div id="lo-matches" class="match-box hidden"></div>
             <div class="two-col">
               <label>Quantity
-                <input type="number" id="lo-qty" value="1" step="any" min="0.01" inputmode="decimal">
+                <input type="number" id="lo-qty" value="1" step="any" min="0" inputmode="decimal">
               </label>
               <label>Container Size (optional)
                 <input type="text" id="lo-size" list="size-presets" placeholder="e.g., 500ml, 1L">
               </label>
             </div>
             <div class="two-col">
+              <label>Date Made
+                <input type="date" id="lo-date-made">
+              </label>
               <label>Storage
                 <select id="lo-storage">
                   <option value="fridge">Fridge (4 days)</option>
                   <option value="freezer">Freezer (90 days)</option>
                 </select>
               </label>
+            </div>
+            <div class="two-col">
               <label>Days Fresh
                 <input type="number" id="lo-days" value="4" min="1" max="730">
               </label>
+              <label>Zone / Bin (optional)
+                <select id="lo-zone"></select>
+              </label>
             </div>
-            <label>Zone / Bin (optional)
-              <select id="lo-zone"></select>
-            </label>
+            <div class="recipe-link-box">
+              <div class="recipe-link-title">Link Recipe (optional)</div>
+              <label>Built-in Recipe
+                <select id="lo-recipe-id">
+                  <option value="">None / External link below</option>
+                </select>
+              </label>
+              <div class="two-col mt-6">
+                <label>Recipe Name
+                  <input type="text" id="lo-recipe-title" placeholder="e.g., Grandma's Chili">
+                </label>
+                <label>Recipe Keeper / Web Link
+                  <input type="text" id="lo-recipe-url" placeholder="https://… or recipekeeper://…">
+                </label>
+              </div>
+            </div>
             <button type="submit" class="btn btn-teal btn-lg">Create &amp; Preview QR Label</button>
           </form>
         </div>
@@ -238,7 +259,7 @@
             <div id="mi-matches" class="match-box hidden"></div>
             <div class="two-col">
               <label>Quantity
-                <input type="number" id="mi-qty" value="1" step="any" min="0.01" inputmode="decimal">
+                <input type="number" id="mi-qty" value="1" step="any" min="0" inputmode="decimal">
               </label>
               <label>Unit
                 <input type="text" id="mi-unit" value="each" list="unit-presets" placeholder="each, pcs, box">
@@ -259,25 +280,44 @@
               <label>Par Level (Keep at least)
                 <input type="number" id="mi-par" value="1" step="any" min="0" inputmode="decimal">
               </label>
-              <label>Restock Qty (Buy)
-                <input type="number" id="mi-restock" value="1" step="any" min="0.01" inputmode="decimal">
+              <label>Restock Qty (Buy · 0 = off)
+                <input type="number" id="mi-restock" value="1" step="any" min="0" inputmode="decimal">
               </label>
             </div>
             <div class="two-col">
-              <label>Expiry Date
+              <label>Where it came from
+                <select id="mi-source">
+                  <option value="">Select store / source…</option>
+                </select>
+                <input type="text" id="mi-source-custom" class="hidden mt-6" placeholder="New store or source name">
+              </label>
+              <label>Price ($)
+                <input type="number" id="mi-price" step="0.01" min="0" inputmode="decimal" placeholder="4.29">
+              </label>
+            </div>
+            <div class="two-col">
+              <label><span id="mi-date-label">Expiry Date</span>
                 <input type="date" id="mi-expiry">
               </label>
               <label>Days After Opening
                 <input type="number" id="mi-open-days" placeholder="e.g., 7" min="1">
               </label>
             </div>
-            <div class="two-col">
-              <label>Price ($)
-                <input type="number" id="mi-price" step="0.01" min="0" inputmode="decimal" placeholder="4.29">
+            <div id="mi-recipe-box" class="recipe-link-box">
+              <div class="recipe-link-title">Link Recipe (Recipe Keeper or Home WMS)</div>
+              <label>Built-in Recipe
+                <select id="mi-recipe-id">
+                  <option value="">None / External link below</option>
+                </select>
               </label>
-              <label>Store
-                <input type="text" id="mi-store" placeholder="e.g., Costco">
-              </label>
+              <div class="two-col mt-6">
+                <label>Recipe Name (optional)
+                  <input type="text" id="mi-recipe-title" placeholder="e.g., Squash Soup">
+                </label>
+                <label>Recipe Keeper / Web Link
+                  <input type="text" id="mi-recipe-url" placeholder="https://… or recipekeeper://…">
+                </label>
+              </div>
             </div>
             <button type="submit" class="btn btn-teal btn-lg">Save Item</button>
           </form>
@@ -395,6 +435,17 @@
             <button type="submit" class="btn btn-teal">Add Zone / Bin</button>
           </form>
           <div id="zones-tree" class="mt-12"></div>
+        </div>
+
+        <!-- Where It Came From (Sources / Stores) -->
+        <div class="card mt-16">
+          <h2>Sources &amp; Stores</h2>
+          <p class="muted">Manage the "Where it came from" list (selecting <strong>Homemade</strong> switches Expiry Date to Date Made).</p>
+          <form id="source-form" class="search-row mt-12">
+            <input type="text" id="new-source-name" placeholder="Add store or source (e.g., Sprouts)" required>
+            <button type="submit" class="btn btn-teal">Add</button>
+          </form>
+          <div id="sources-list" class="mt-8"></div>
         </div>
 
         <!-- Home Assistant & Google Keep -->

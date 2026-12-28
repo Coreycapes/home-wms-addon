@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.database import init_db
-from app.routes import ai, grocery, items, labels, leftovers, recipes, scan, settings, zones
+from app.routes import ai, grocery, items, labels, leftovers, recipes, scan, settings, sources, zones
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -24,7 +24,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Home WMS",
-    version="0.2.1",
+    version="0.2.2",
     description="Home Warehouse Management System add-on for Home Assistant",
     lifespan=lifespan,
 )
@@ -39,6 +39,7 @@ app.add_middleware(
 
 # Register API routers
 app.include_router(zones.router)
+app.include_router(sources.router)
 app.include_router(items.router)
 app.include_router(scan.router)
 app.include_router(leftovers.router)

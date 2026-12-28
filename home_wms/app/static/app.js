@@ -3,6 +3,8 @@
   const state = {
     zones: [],
     zoneTree: [],
+    sources: [],
+    recipesBrief: [],
     allItems: [],
     currentFilter: "",
     currentZoneId: "",
@@ -62,6 +64,110 @@
 
   function sizeBadge(size) {
     return size ? `<span class="size-tag">${esc(size)}</span>` : "";
+  }
+
+  function numOrDefault(id, fallback) {
+    const el = document.getElementById(id);
+    if (!el) return fallback;
+    const raw = String(el.value ?? "").trim();
+    if (raw === "") return fallback;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function todayIsoLocal() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function safeRecipeHref(raw) {
+    const url = (raw || "").trim();
+    if (!url) return "";
+    // Block unsafe schemes; allow http(s) and app deep links like recipekeeper://
+    if (/^(javascript|data|vbscript):/i.test(url)) return "";
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return url;
+    return `https://${url}`;
+  }
+
+  function isHomemadeSource(name) {
+    if (!name) return false;
+    const low = name.trim().toLowerCase();
+    if (low === "homemade") return true;
+    const match = state.sources.find((s) => s.name.toLowerCase() === low);
+    return Boolean(match && match.is_homemade);
+  }
+
+  function updateManualSourceUI() {
+    const sel = document.getElementById("mi-source");
+    const customInput = document.getElementById("mi-source-custom");
+    const dateLabel = document.getElementById("mi-date-label");
+    const dateInput = document.getElementById("mi-expiry");
+    const recipeBox = document.getElementById("mi-recipe-box");
+    if (!sel) return;
+
+    const isCustom = sel.value === "__custom__";
+    if (customInput) customInput.classList.toggle("hidden", !isCustom);
+    const activeName = isCustom ? (customInput ? customInput.value : "") : sel.value;
+    const homemade = isHomemadeSource(activeName);
+
+    if (dateLabel) dateLabel.textContent = homemade ? "Date Made" : "Expiry Date";
+    if (dateInput && homemade && !dateInput.value) {
+      dateInput.value = todayIsoLocal();
+    }
+    if (recipeBox) recipeBox.classList.toggle("homemade-active", homemade);
+  }
+
+  async function loadSources() {
+    try {
+      const data = await apiFetch("api/sources");
+      state.sources = data.sources || [];
+
+      const sel = document.getElementById("mi-source");
+      if (sel) {
+        const prev = sel.value;
+        sel.innerHTML = `<option value="">Select store / source…</option>` +
+          state.sources.map((s) => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join("") +
+          `<option value="__custom__">+ Add new store / source…</option>`;
+        if (prev) sel.value = prev;
+      }
+
+      const listEl = document.getElementById("sources-list");
+      if (listEl) {
+        listEl.innerHTML = `<div class="source-chip-row">` + state.sources.map((s) => `
+          <span class="source-pill">
+            ${s.is_homemade ? "🏠 " : ""}${esc(s.name)}
+            ${s.is_homemade ? "" : `<button type="button" title="Remove ${esc(s.name)}" onclick="window._deleteSource(${s.id})">×</button>`}
+          </span>`).join("") + `</div>`;
+      }
+      updateManualSourceUI();
+    } catch (e) {}
+  }
+
+  window._deleteSource = async (id) => {
+    try {
+      await apiFetch(`api/sources/${id}`, { method: "DELETE" });
+      showToast("Source removed.");
+      loadSources();
+    } catch (e) {
+      showToast(e.message);
+    }
+  };
+
+  async function loadRecipesBrief() {
+    try {
+      const data = await apiFetch("api/recipes");
+      state.recipesBrief = data.recipes || [];
+      const fillSelect = (el) => {
+        if (!el) return;
+        const prev = el.value;
+        el.innerHTML = `<option value="">None / External link below</option>` +
+          state.recipesBrief.map((r) => `<option value="${r.id}">${esc(r.title)}</option>`).join("");
+        if (prev) el.value = prev;
+      };
+      fillSelect(document.getElementById("lo-recipe-id"));
+      fillSelect(document.getElementById("mi-recipe-id"));
+    } catch (e) {}
   }
 
   function showToast(msg, undoActionId = null) {
@@ -355,13 +461,18 @@
           }
           if (item.opened_count > 0) badges.push(`<span class="badge b-blue">Opened</span>`);
           if (item.leftover_count > 0) badges.push(`<span class="badge b-gray">Leftover</span>`);
+          if (item.latest_date_made && isHomemadeSource(item.preferred_store || "")) {
+            badges.push(`<span class="badge b-teal" style="background:var(--teal-soft);color:var(--teal);">Made ${esc(item.latest_date_made.slice(0, 10))}</span>`);
+          }
+          if (item.recipe_id || item.recipe_url) badges.push(`<span class="badge b-blue">Recipe</span>`);
           const priceText = item.latest_price ? ` · $${Number(item.latest_price.price).toFixed(2)}` : "";
+          const srcText = item.preferred_store ? ` · ${esc(item.preferred_store)}` : "";
           return `
             <div class="item-card" onclick="window._openItemDetail(${item.id})">
               <div class="item-top">
                 <div>
                   <div class="item-title">${esc(item.name)}${sizeBadge(item.package_size)}</div>
-                  <div class="item-meta">${esc(item.zone_name || item.category)} · ${item.total_qty} ${esc(item.unit)} (par ${item.par_level})${priceText}</div>
+                  <div class="item-meta">${esc(item.zone_name || item.category)}${srcText} · ${item.total_qty} ${esc(item.unit)} (par ${item.par_level})${priceText}</div>
                 </div>
                 <div class="badges">${badges.join("") || `<span class="badge b-green">Stocked</span>`}</div>
               </div>
@@ -415,7 +526,7 @@
           <div class="zone-row">
             <div>
               <strong>${l.quantity} ${esc(item.unit)}</strong> · <code>${esc(l.short_code)}</code>
-              <div class="muted">${esc(l.status)}${l.effective_expiry ? ` · Exp ${esc(l.effective_expiry.slice(0, 10))}` : ""}${l.notes ? ` · ${esc(l.notes)}` : ""}</div>
+              <div class="muted">${esc(l.status)}${l.date_made ? ` · Made ${esc(l.date_made.slice(0, 10))}` : ""}${l.effective_expiry ? ` · Exp ${esc(l.effective_expiry.slice(0, 10))}` : ""}${l.notes ? ` · ${esc(l.notes)}` : ""}</div>
             </div>
             <div class="row-actions">
               <button class="btn btn-outline btn-sm" style="width:auto;" onclick="window._showLotLabel(${l.id}, '${jsEsc(fullLabel)}', '${esc(l.short_code)}')">QR</button>
@@ -435,20 +546,37 @@
       const zoneOpts = state.zones.map((z) =>
         `<option value="${z.id}" ${z.id === item.zone_id ? "selected" : ""}>${esc(z.full_path || z.name)}</option>`
       ).join("");
+      const sourceOpts = state.sources.map((s) =>
+        `<option value="${esc(s.name)}" ${(item.preferred_store || "").toLowerCase() === s.name.toLowerCase() ? "selected" : ""}>${esc(s.name)}</option>`
+      ).join("");
+      const recipeOpts = state.recipesBrief.map((r) =>
+        `<option value="${r.id}" ${item.recipe_id === r.id ? "selected" : ""}>${esc(r.title)}</option>`
+      ).join("");
+
+      const safeUrl = safeRecipeHref(item.recipe_url);
+      let recipeBanner = "";
+      if (item.recipe_id) {
+        recipeBanner = `<button class="btn btn-outline btn-sm mt-8" style="width:auto;" onclick="window._openRecipeDetail(${item.recipe_id})">📖 ${esc(item.recipe_title || "Open Built-in Recipe")}</button>`;
+      }
+      if (safeUrl) {
+        recipeBanner += ` <a class="btn btn-teal btn-sm mt-8 recipe-link-btn" href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">↗ ${esc(item.recipe_title || "Open Recipe Link")}</a>`;
+      }
 
       openModal(
         fullLabel,
         `<div class="badges" style="justify-content:flex-start;margin-bottom:10px;">
            <span class="badge b-gray">${esc(item.zone_name || item.category)}</span>
+           ${item.preferred_store ? `<span class="badge b-gray">${esc(item.preferred_store)}</span>` : ""}
            ${item.package_size ? `<span class="badge b-blue">Size: ${esc(item.package_size)}</span>` : ""}
            <span class="badge b-gray">Unit: ${esc(item.unit)} · Par: ${item.par_level} · Buy: ${item.restock_qty}</span>
            ${item.open_shelf_life_days ? `<span class="badge b-blue">Good ${item.open_shelf_life_days}d after opening</span>` : ""}
            ${item.barcode ? `<span class="badge b-gray">UPC: ${esc(item.barcode)}</span>` : ""}
          </div>
+         ${recipeBanner ? `<div class="row-actions" style="margin-bottom:10px;">${recipeBanner}</div>` : ""}
          <h3 class="mt-8">Active Lots</h3>
          <div class="mt-8">${lotsHtml}</div>
          <div class="search-row mt-12">
-           <input type="number" id="modal-add-qty" value="1" step="any" min="0.01" inputmode="decimal" style="max-width:96px;" aria-label="Quantity to add">
+           <input type="number" id="modal-add-qty" value="1" step="any" min="0" inputmode="decimal" style="max-width:96px;" aria-label="Quantity to add">
            <button class="btn btn-teal btn-sm" onclick="window._quickRestockLot(${item.id})">+ Add Stock</button>
            <button class="btn btn-outline btn-sm" style="width:auto;" onclick="document.getElementById('edit-item-form').classList.toggle('hidden')">Edit</button>
            <button class="btn btn-red btn-sm" onclick="window._deleteItem(${item.id})">Delete</button>
@@ -469,21 +597,37 @@
              <label>Par Level
                <input type="number" id="ei-par" step="any" min="0" inputmode="decimal" value="${item.par_level}">
              </label>
-             <label>Restock Qty
-               <input type="number" id="ei-restock" step="any" min="0.01" inputmode="decimal" value="${item.restock_qty}">
+             <label>Restock Qty (0 = off)
+               <input type="number" id="ei-restock" step="any" min="0" inputmode="decimal" value="${item.restock_qty}">
              </label>
            </div>
            <div class="two-col">
+             <label>Where it came from
+               <select id="ei-source"><option value="">None</option>${sourceOpts}</select>
+             </label>
              <label>Zone / Bin
                <select id="ei-zone"><option value="">No zone</option>${zoneOpts}</select>
              </label>
+           </div>
+           <div class="two-col">
              <label>Days After Opening
                <input type="number" id="ei-open-days" min="1" value="${item.open_shelf_life_days || ""}">
              </label>
+             <label>UPC Barcode
+               <input type="text" id="ei-barcode" value="${esc(item.barcode || "")}">
+             </label>
            </div>
-           <label>UPC Barcode
-             <input type="text" id="ei-barcode" value="${esc(item.barcode || "")}">
+           <label>Built-in Recipe Link
+             <select id="ei-recipe-id"><option value="">None</option>${recipeOpts}</select>
            </label>
+           <div class="two-col">
+             <label>Recipe Name
+               <input type="text" id="ei-recipe-title" value="${esc(item.recipe_title || "")}" placeholder="Optional">
+             </label>
+             <label>Recipe Keeper / Web Link
+               <input type="text" id="ei-recipe-url" value="${esc(item.recipe_url || "")}" placeholder="https://… or recipekeeper://…">
+             </label>
+           </div>
            <button type="submit" class="btn btn-teal">Save Changes</button>
          </form>
          <hr class="divider mt-16">
@@ -496,6 +640,7 @@
         try {
           const zVal = document.getElementById("ei-zone").value;
           const odVal = document.getElementById("ei-open-days").value;
+          const rVal = document.getElementById("ei-recipe-id").value;
           await apiFetch(`api/items/${item.id}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
@@ -503,11 +648,15 @@
               name: document.getElementById("ei-name").value.trim(),
               package_size: document.getElementById("ei-size").value.trim() || null,
               unit: document.getElementById("ei-unit").value.trim() || "each",
-              par_level: Number(document.getElementById("ei-par").value || 0),
-              restock_qty: Number(document.getElementById("ei-restock").value || 1),
+              par_level: numOrDefault("ei-par", 0),
+              restock_qty: numOrDefault("ei-restock", 0),
+              preferred_store: document.getElementById("ei-source").value || null,
               zone_id: zVal ? Number(zVal) : null,
               open_shelf_life_days: odVal ? Number(odVal) : null,
               barcode: document.getElementById("ei-barcode").value.trim() || null,
+              recipe_id: rVal ? Number(rVal) : null,
+              recipe_title: document.getElementById("ei-recipe-title").value.trim() || null,
+              recipe_url: document.getElementById("ei-recipe-url").value.trim() || null,
             }),
           });
           showToast("Item updated!");
@@ -535,8 +684,7 @@
 
   window._quickRestockLot = async (itemId) => {
     try {
-      const qtyEl = document.getElementById("modal-add-qty");
-      const qty = qtyEl ? Number(qtyEl.value || 1) : 1;
+      const qty = numOrDefault("modal-add-qty", 1);
       await apiFetch(`api/items/${itemId}/lots`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -559,6 +707,9 @@
   };
 
   // Leftover form + Search-or-Create suggestions
+  const loDateEl = document.getElementById("lo-date-made");
+  if (loDateEl && !loDateEl.value) loDateEl.value = todayIsoLocal();
+
   document.getElementById("lo-name").addEventListener("input", (e) => {
     updateMatchBox("lo-matches", e.target.value, {
       actionLabel: "Existing",
@@ -572,22 +723,31 @@
   document.getElementById("leftover-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
+      const rId = document.getElementById("lo-recipe-id").value;
       const res = await apiFetch("api/leftovers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: document.getElementById("lo-name").value.trim(),
           package_size: document.getElementById("lo-size").value.trim() || null,
-          quantity: Number(document.getElementById("lo-qty").value || 1),
+          quantity: numOrDefault("lo-qty", 1),
           unit: "each",
           storage: document.getElementById("lo-storage").value,
-          shelf_life_days: Number(document.getElementById("lo-days").value || 4),
+          date_made: document.getElementById("lo-date-made").value || todayIsoLocal(),
+          shelf_life_days: numOrDefault("lo-days", 4),
           zone_id: document.getElementById("lo-zone").value ? Number(document.getElementById("lo-zone").value) : null,
+          recipe_id: rId ? Number(rId) : null,
+          recipe_title: document.getElementById("lo-recipe-title").value.trim() || null,
+          recipe_url: document.getElementById("lo-recipe-url").value.trim() || null,
         }),
       });
       document.getElementById("lo-name").value = "";
       document.getElementById("lo-size").value = "";
       document.getElementById("lo-qty").value = "1";
+      document.getElementById("lo-recipe-id").value = "";
+      document.getElementById("lo-recipe-title").value = "";
+      document.getElementById("lo-recipe-url").value = "";
+      document.getElementById("lo-date-made").value = todayIsoLocal();
       document.getElementById("lo-matches").classList.add("hidden");
       await loadPantry();
       window._showLotLabel(res.lot.id, res.name, res.lot.short_code);
@@ -596,7 +756,10 @@
     }
   });
 
-  // Manual Item Form + Search-or-Create suggestions
+  // Manual Item Form + Dynamic Source/Homemade "Date Made" + Search-or-Create
+  document.getElementById("mi-source")?.addEventListener("change", updateManualSourceUI);
+  document.getElementById("mi-source-custom")?.addEventListener("input", updateManualSourceUI);
+
   document.getElementById("mi-name").addEventListener("input", (e) => {
     updateMatchBox("mi-matches", e.target.value, {
       actionLabel: "Open / Restock",
@@ -610,6 +773,14 @@
       const v = document.getElementById(id).value;
       return v === "" ? null : Number(v);
     };
+    const srcSel = document.getElementById("mi-source").value;
+    const chosenSource = (srcSel === "__custom__"
+      ? document.getElementById("mi-source-custom").value
+      : srcSel).trim() || null;
+    const isHm = isHomemadeSource(chosenSource);
+    const dateVal = document.getElementById("mi-expiry").value || null;
+    const recipeIdVal = document.getElementById("mi-recipe-id").value;
+
     try {
       const res = await apiFetch("api/items", {
         method: "POST",
@@ -617,16 +788,21 @@
         body: JSON.stringify({
           name: document.getElementById("mi-name").value.trim(),
           package_size: document.getElementById("mi-size").value.trim() || null,
-          initial_quantity: Number(document.getElementById("mi-qty").value || 1),
+          initial_quantity: numOrDefault("mi-qty", 0),
           unit: document.getElementById("mi-unit").value.trim() || "each",
           zone_id: numOrNull("mi-zone"),
           barcode: document.getElementById("mi-barcode").value.trim() || null,
-          par_level: Number(document.getElementById("mi-par").value || 0),
-          restock_qty: Number(document.getElementById("mi-restock").value || 1),
-          expiry_date: document.getElementById("mi-expiry").value || null,
+          par_level: numOrDefault("mi-par", 0),
+          restock_qty: numOrDefault("mi-restock", 0),
+          expiry_date: isHm ? null : dateVal,
+          date_made: isHm ? dateVal : null,
           open_shelf_life_days: numOrNull("mi-open-days"),
           price: numOrNull("mi-price"),
-          store: document.getElementById("mi-store").value.trim() || null,
+          store: chosenSource,
+          preferred_store: chosenSource,
+          recipe_id: recipeIdVal ? Number(recipeIdVal) : null,
+          recipe_title: document.getElementById("mi-recipe-title").value.trim() || null,
+          recipe_url: document.getElementById("mi-recipe-url").value.trim() || null,
         }),
       });
       e.target.reset();
@@ -635,6 +811,8 @@
       document.getElementById("mi-par").value = "1";
       document.getElementById("mi-restock").value = "1";
       document.getElementById("mi-matches").classList.add("hidden");
+      await loadSources();
+      updateManualSourceUI();
       const label = res.package_size ? `${res.name} (${res.package_size})` : res.name;
       showToast(`Saved ${label}!`);
       if (res.created_lot) {
@@ -816,15 +994,23 @@
     const { lot, item, zone } = data;
     const fullLabel = item.package_size ? `${item.name} (${item.package_size})` : item.name;
     const exp = lot.opened_expiry_date || lot.expiry_date;
+    const safeUrl = safeRecipeHref(item.recipe_url);
+    const recipeBtn = item.recipe_id
+      ? `<button class="btn btn-outline" onclick="window._openRecipeDetail(${item.recipe_id})">📖 ${esc(item.recipe_title || "Open Recipe")}</button>`
+      : safeUrl
+        ? `<a class="btn btn-outline recipe-link-btn" href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">↗ ${esc(item.recipe_title || "Open Recipe")}</a>`
+        : "";
     el.innerHTML = `
       <div class="scan-hero">
         <span class="badge ${lot.status === "consumed" ? "b-red" : lot.status === "opened" ? "b-amber" : "b-green"}">${esc(lot.status.toUpperCase())}</span>
         <h2 class="mt-8">${esc(item.name)}${sizeBadge(item.package_size)}</h2>
-        <p class="muted">${esc(zone ? zone.name : item.category)} · ${lot.quantity} ${esc(item.unit)} in this container · Code: <code>${esc(lot.short_code)}</code></p>
-        ${exp ? `<p class="mt-6" style="font-size:13px;font-weight:700;color:#B45309;">Best by ${esc(exp.slice(0, 10))}</p>` : ""}
+        <p class="muted">${esc(zone ? zone.name : item.category)}${item.preferred_store ? ` · ${esc(item.preferred_store)}` : ""} · ${lot.quantity} ${esc(item.unit)} in this container · Code: <code>${esc(lot.short_code)}</code></p>
+        ${lot.date_made ? `<p class="mt-6" style="font-size:13px;font-weight:700;color:var(--teal);">Made ${esc(lot.date_made.slice(0, 10))}</p>` : ""}
+        ${exp ? `<p class="mt-6" style="font-size:13px;font-weight:700;color:var(--badge-amber-ink);">Best by ${esc(exp.slice(0, 10))}</p>` : ""}
         <div class="scan-actions">
           <button class="btn btn-amber btn-lg" onclick="window._scanAct('${esc(lot.short_code)}','open')">Mark Opened</button>
           <button class="btn btn-green btn-lg" onclick="window._scanAct('${esc(lot.short_code)}','consume')">Consumed (-1)</button>
+          ${recipeBtn}
           <button class="btn btn-outline" onclick="window._showLotLabel(${lot.id}, '${jsEsc(fullLabel)}', '${esc(lot.short_code)}')">View 14×40 mm QR Label</button>
         </div>
       </div>`;
@@ -1507,8 +1693,28 @@
     }
   });
 
+  // Sources create form
+  document.getElementById("source-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("new-source-name");
+    const name = input.value.trim();
+    if (!name) return;
+    try {
+      await apiFetch("api/sources", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      input.value = "";
+      showToast(`Added "${name}" to sources!`);
+      loadSources();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
   async function refreshAll() {
-    await Promise.all([loadZones(), loadPantry(), loadSettings(), refreshAllItemsCache()]);
+    await Promise.all([loadZones(), loadSources(), loadRecipesBrief(), loadPantry(), loadSettings(), refreshAllItemsCache()]);
   }
 
   // Dark / Light / Auto Theme Controller

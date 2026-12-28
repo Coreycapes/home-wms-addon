@@ -48,14 +48,17 @@ async def evaluate_item_restock(
         return {"triggered": False, "grocery_entry_id": None, "ha_synced": False}
 
     total_qty = get_item_active_qty(conn, item_id)
-    par_level = float(item["par_level"] or 0)
+    par_level = float(item["par_level"]) if item["par_level"] is not None else 0.0
+    restock_qty = float(item["restock_qty"]) if item["restock_qty"] is not None else 0.0
     auto_restock = bool(item["auto_restock"])
 
-    if not auto_restock or total_qty >= par_level:
+    # Allow 0 for par_level or restock_qty -> disables auto-restock for that item
+    if not auto_restock or par_level <= 0 or restock_qty <= 0 or total_qty >= par_level:
         return {
             "triggered": False,
             "total_qty": total_qty,
             "par_level": par_level,
+            "restock_qty": restock_qty,
             "grocery_entry_id": None,
             "ha_synced": False,
         }
@@ -72,9 +75,6 @@ async def evaluate_item_restock(
 
     settings = load_settings()
     target_entity = settings.ha_todo_entity
-    restock_qty = float(item["restock_qty"] or 1)
-    if restock_qty <= 0:
-        restock_qty = 1.0
 
     if existing:
         entry_id = int(existing["id"])

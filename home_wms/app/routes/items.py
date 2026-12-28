@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.config import load_settings
 from app.database import db_session, generate_short_code, today_iso, utc_now_iso
+from app.routes.sources import ensure_source_exists
 from app.services.ha_client import HomeAssistantClient
 
 router = APIRouter(prefix="/api", tags=["items"])
@@ -22,17 +23,21 @@ class ItemCreate(BaseModel):
     barcode: Optional[str] = None
     zone_id: Optional[int] = None
     unit: str = "pcs"
-    par_level: float = 1
-    restock_qty: float = 1
+    par_level: float = Field(default=1, ge=0)
+    restock_qty: float = Field(default=1, ge=0)
     default_shelf_life_days: Optional[int] = None
     open_shelf_life_days: Optional[int] = None
     auto_restock: bool = True
     preferred_store: Optional[str] = None
+    recipe_title: Optional[str] = None
+    recipe_url: Optional[str] = None
+    recipe_id: Optional[int] = None
     image_url: Optional[str] = None
     notes: Optional[str] = None
     # Initial stock lot fields
-    initial_quantity: float = 1
+    initial_quantity: float = Field(default=1, ge=0)
     expiry_date: Optional[str] = None
+    date_made: Optional[str] = None
     # Optional price history fields
     price: Optional[float] = None
     store: Optional[str] = None
@@ -46,20 +51,24 @@ class ItemUpdate(BaseModel):
     barcode: Optional[str] = None
     zone_id: Optional[int] = None
     unit: Optional[str] = None
-    par_level: Optional[float] = None
-    restock_qty: Optional[float] = None
+    par_level: Optional[float] = Field(default=None, ge=0)
+    restock_qty: Optional[float] = Field(default=None, ge=0)
     default_shelf_life_days: Optional[int] = None
     open_shelf_life_days: Optional[int] = None
     auto_restock: Optional[bool] = None
     preferred_store: Optional[str] = None
+    recipe_title: Optional[str] = None
+    recipe_url: Optional[str] = None
+    recipe_id: Optional[int] = None
     image_url: Optional[str] = None
     notes: Optional[str] = None
 
 
 class LotCreate(BaseModel):
     zone_id: Optional[int] = None
-    quantity: float = 1
+    quantity: float = Field(default=1, ge=0)
     expiry_date: Optional[str] = None
+    date_made: Optional[str] = None
     is_leftover: bool = False
     notes: Optional[str] = None
     price: Optional[float] = None
@@ -87,8 +96,8 @@ class BatchItemEntry(BaseModel):
     shelf_life_days: Optional[int] = None
     open_shelf_life_days: Optional[int] = None
     barcode: Optional[str] = None
-    par_level: float = 1
-    restock_qty: float = 1
+    par_level: float = Field(default=1, ge=0)
+    restock_qty: float = Field(default=1, ge=0)
 
 
 class BatchImportPayload(BaseModel):
@@ -136,11 +145,14 @@ def _enrich_item(conn, row, zone_map: dict[int, str], today: date) -> dict:
     opened_count = 0
     leftover_count = 0
     earliest_expiry: Optional[str] = None
+    latest_date_made: Optional[str] = None
 
     for lr in lots_raw:
         ld = dict(lr)
         ld["is_leftover"] = bool(ld["is_leftover"])
         ld["zone_name"] = zone_map.get(ld["zone_id"], item["zone_name"]) if ld["zone_id"] else item["zone_name"]
+        if ld.get("date_made") and (latest_date_made is None or ld["date_made"] > latest_date_made):
+            latest_date_made = ld["date_made"]
         eff = _effective_expiry(ld)
         ld["effective_expiry"] = eff
         if eff:
@@ -186,6 +198,7 @@ def _enrich_item(conn, row, zone_map: dict[int, str], today: date) -> dict:
             "opened_count": opened_count,
             "leftover_count": leftover_count,
             "earliest_expiry": earliest_expiry,
+            "latest_date_made": latest_date_made,
             "days_left": days_left,
             "is_low": is_low,
             "is_expiring": days_left is not None and days_left <= 4,
@@ -205,13 +218,16 @@ def _load_zone_map(conn) -> dict[int, str]:
 def _create_item_internal(conn, payload: ItemCreate) -> dict:
     now = utc_now_iso()
     zone_id = payload.zone_id or _resolve_zone_by_name(conn, payload.category)
+    source_name = (payload.store or payload.preferred_store or "").strip() or None
+    if source_name:
+        ensure_source_exists(conn, source_name)
     cur = conn.execute(
         """
         INSERT INTO items (
             name, package_size, category, barcode, zone_id, unit, par_level, restock_qty,
             default_shelf_life_days, open_shelf_life_days, auto_restock,
-            preferred_store, image_url, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            preferred_store, recipe_title, recipe_url, recipe_id, image_url, notes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             payload.name.strip(),
@@ -225,7 +241,10 @@ def _create_item_internal(conn, payload: ItemCreate) -> dict:
             payload.default_shelf_life_days,
             payload.open_shelf_life_days,
             1 if payload.auto_restock else 0,
-            (payload.preferred_store or "").strip() or None,
+            source_name,
+            (payload.recipe_title or "").strip() or None,
+            (payload.recipe_url or "").strip() or None,
+            payload.recipe_id,
             (payload.image_url or "").strip() or None,
             (payload.notes or "").strip() or None,
             now,
@@ -235,23 +254,23 @@ def _create_item_internal(conn, payload: ItemCreate) -> dict:
     item_id = int(cur.lastrowid)
 
     created_lot = None
-    if payload.initial_quantity and payload.initial_quantity > 0:
+    if payload.initial_quantity is not None and payload.initial_quantity > 0:
         expiry = payload.expiry_date
-        if not expiry and payload.default_shelf_life_days:
+        if not expiry and payload.default_shelf_life_days and not payload.date_made:
             expiry = (date.today() + timedelta(days=int(payload.default_shelf_life_days))).isoformat()
         code = generate_short_code(conn, "stock_lots")
         lcur = conn.execute(
             """
             INSERT INTO stock_lots (
-                item_id, zone_id, short_code, quantity, status, expiry_date, is_leftover, notes, created_at
-            ) VALUES (?, ?, ?, ?, 'sealed', ?, 0, ?, ?)
+                item_id, zone_id, short_code, quantity, status, expiry_date, date_made, is_leftover, notes, created_at
+            ) VALUES (?, ?, ?, ?, 'sealed', ?, ?, 0, ?, ?)
             """,
-            (item_id, zone_id, code, payload.initial_quantity, expiry, payload.notes, now),
+            (item_id, zone_id, code, payload.initial_quantity, expiry, payload.date_made, payload.notes, now),
         )
         created_lot = dict(conn.execute("SELECT * FROM stock_lots WHERE id = ?", (lcur.lastrowid,)).fetchone())
 
     if payload.price is not None and payload.price >= 0:
-        qty = payload.initial_quantity if payload.initial_quantity > 0 else 1
+        qty = payload.initial_quantity if payload.initial_quantity and payload.initial_quantity > 0 else 1
         unit_price = round(payload.price / qty, 4) if qty else payload.price
         conn.execute(
             """
@@ -260,7 +279,7 @@ def _create_item_internal(conn, payload: ItemCreate) -> dict:
             """,
             (
                 item_id,
-                (payload.store or payload.preferred_store or "").strip() or None,
+                source_name,
                 payload.price,
                 qty,
                 unit_price,
@@ -475,6 +494,14 @@ def update_item(item_id: int, payload: ItemUpdate) -> dict:
         data = payload.model_dump(exclude_unset=True)
         if "package_size" in data:
             data["package_size"] = (data["package_size"] or "").strip() or None
+        if "preferred_store" in data:
+            data["preferred_store"] = (data["preferred_store"] or "").strip() or None
+            if data["preferred_store"]:
+                ensure_source_exists(conn, data["preferred_store"])
+        if "recipe_title" in data:
+            data["recipe_title"] = (data["recipe_title"] or "").strip() or None
+        if "recipe_url" in data:
+            data["recipe_url"] = (data["recipe_url"] or "").strip() or None
         if "auto_restock" in data and data["auto_restock"] is not None:
             data["auto_restock"] = 1 if data["auto_restock"] else 0
         if not data:
@@ -509,17 +536,19 @@ def add_lot(item_id: int, payload: LotCreate) -> dict:
             raise HTTPException(status_code=404, detail="Item not found.")
         now = utc_now_iso()
         expiry = payload.expiry_date
-        if not expiry and item["default_shelf_life_days"]:
+        if not expiry and item["default_shelf_life_days"] and not payload.date_made:
             expiry = (date.today() + timedelta(days=int(item["default_shelf_life_days"]))).isoformat()
         zone_id = payload.zone_id if payload.zone_id is not None else item["zone_id"]
+        if payload.store:
+            ensure_source_exists(conn, payload.store)
         code = generate_short_code(conn, "stock_lots")
         cur = conn.execute(
             """
             INSERT INTO stock_lots (
-                item_id, zone_id, short_code, quantity, status, expiry_date, is_leftover, notes, created_at
-            ) VALUES (?, ?, ?, ?, 'sealed', ?, ?, ?, ?)
+                item_id, zone_id, short_code, quantity, status, expiry_date, date_made, is_leftover, notes, created_at
+            ) VALUES (?, ?, ?, ?, 'sealed', ?, ?, ?, ?, ?)
             """,
-            (item_id, zone_id, code, payload.quantity, expiry, 1 if payload.is_leftover else 0, payload.notes, now),
+            (item_id, zone_id, code, payload.quantity, expiry, payload.date_made, 1 if payload.is_leftover else 0, payload.notes, now),
         )
         if payload.price is not None and payload.price >= 0:
             qty = payload.quantity if payload.quantity > 0 else 1
