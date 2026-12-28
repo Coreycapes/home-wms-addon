@@ -17,7 +17,7 @@
   --red-soft: #FEE2E2;
   --keep: #FEF08A;
   --keep-ink: #713F12;
-  --radius: 20px;
+  --radius: 8px;
   --shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
   --chip-bg: #E2E8F0;
   --chip-ink: #475569;
@@ -149,7 +149,7 @@ html, body {
 }
 .brand-icon {
   width: 42px; height: 42px;
-  border-radius: 14px;
+  border-radius: 8px;
   background: linear-gradient(135deg, #0D9488, #14B8A6);
   display: flex; align-items: center; justify-content: center;
   color: #fff;
@@ -161,7 +161,7 @@ html, body {
 .rail-nav .nav-btn {
   display: flex; align-items: center; gap: 12px;
   background: transparent; border: none; color: #CBD5E1;
-  padding: 11px 14px; border-radius: 14px;
+  padding: 11px 14px; border-radius: 6px;
   font-size: 15px; font-weight: 600; cursor: pointer;
   text-align: left;
 }
@@ -198,7 +198,7 @@ html, body {
   font-size: 12px;
   font-weight: 800;
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: 4px;
   white-space: nowrap;
 }
 .chip-keep { background: var(--keep-bg); color: var(--keep-ink); border: 1px solid var(--keep-border); }
@@ -215,7 +215,7 @@ html, body {
 .theme-toggle {
   width: 36px;
   height: 36px;
-  border-radius: 50%;
+  border-radius: 6px;
   border: 1.5px solid var(--border);
   background: var(--surface);
   color: var(--ink);
@@ -237,7 +237,7 @@ html, body {
   border: 1px solid rgba(255,255,255,0.1);
   color: #CBD5E1;
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: 6px;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -254,7 +254,7 @@ html, body {
 .sum-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 8px;
   padding: 12px 10px;
   text-align: center;
   box-shadow: var(--shadow);
@@ -276,7 +276,7 @@ input, select, textarea {
   font-family: inherit;
   font-size: 15px;
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: 6px;
   border: 1.5px solid var(--border);
   background: var(--surface);
   color: var(--ink);
@@ -307,7 +307,7 @@ input:focus, select:focus, textarea:focus {
   font-size: 13px;
   font-weight: 700;
   padding: 8px 14px;
-  border-radius: 999px;
+  border-radius: 6px;
   cursor: pointer;
 }
 .chip.active { background: var(--teal-dark); color: #FFFFFF; }
@@ -340,7 +340,7 @@ input:focus, select:focus, textarea:focus {
 .item-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 8px;
   padding: 14px 16px;
   box-shadow: var(--shadow);
   cursor: pointer;
@@ -360,7 +360,7 @@ input:focus, select:focus, textarea:focus {
 .badges { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
 .badge {
   font-size: 11px; font-weight: 800;
-  padding: 4px 9px; border-radius: 999px; white-space: nowrap;
+  padding: 4px 9px; border-radius: 4px; white-space: nowrap;
 }
 .b-green { background: var(--green-soft); color: var(--badge-green-ink); }
 .b-amber { background: var(--amber-soft); color: var(--badge-amber-ink); }
@@ -369,10 +369,10 @@ input:focus, select:focus, textarea:focus {
 .b-gray { background: var(--badge-gray-bg); color: var(--badge-gray-ink); }
 
 .bar-track {
-  width: 100%; height: 8px; border-radius: 999px;
+  width: 100%; height: 8px; border-radius: 3px;
   background: var(--chip-bg); overflow: hidden;
 }
-.bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+.bar-fill { height: 100%; border-radius: 3px; transition: width 0.25s ease; }
 .bf-green { background: linear-gradient(90deg, #059669, #10B981); }
 .bf-amber { background: linear-gradient(90deg, #D97706, #F59E0B); }
 .bf-red { background: linear-gradient(90deg, #DC2626, #EF4444); }
@@ -394,7 +394,7 @@ input:focus, select:focus, textarea:focus {
   font-size: 13px;
   font-weight: 700;
   padding: 10px 10px;
-  border-radius: 14px;
+  border-radius: 6px;
   cursor: pointer;
 }
 .mode-btn.active {
@@ -421,7 +421,7 @@ input:focus, select:focus, textarea:focus {
 
 .btn {
   border: none;
-  border-radius: 999px;
+  border-radius: 6px;
   padding: 11px 18px;
   font-size: 14px;
   font-weight: 700;
@@ -449,7 +449,7 @@ input:focus, select:focus, textarea:focus {
   align-items: center;
   justify-content: center;
   border: 2px dashed var(--border);
-  border-radius: 18px;
+  border-radius: 8px;
   padding: 26px 16px;
   margin-top: 12px;
   background: var(--surface-alt);
@@ -463,7 +463,7 @@ input:focus, select:focus, textarea:focus {
 
 .camera-box {
   margin-top: 12px;
-  border-radius: 16px;
+  border-radius: 8px;
   overflow: hidden;
   border: 2px solid var(--teal);
   background: #0F172A;
@@ -473,7 +473,7 @@ input:focus, select:focus, textarea:focus {
 .scan-hero {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 26px;
+  border-radius: 10px;
   padding: 24px 20px;
   text-align: center;
   box-shadow: var(--shadow);
@@ -486,7 +486,7 @@ input:focus, select:focus, textarea:focus {
   width: 320px;
   height: auto;
   border: 1.5px solid #CBD5E1;
-  border-radius: 10px;
+  border-radius: 5px;
   background: #fff;
   margin: 12px auto;
   image-rendering: pixelated;
@@ -497,7 +497,7 @@ input:focus, select:focus, textarea:focus {
   background: var(--keep-bg);
   border: 1px solid var(--keep-border);
   color: var(--keep-ink);
-  border-radius: 16px;
+  border-radius: 8px;
   padding: 12px 15px;
   font-size: 13px;
   font-weight: 600;
@@ -522,7 +522,7 @@ input:focus, select:focus, textarea:focus {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 14px;
+  border-radius: 6px;
   background: var(--surface-alt);
   margin-bottom: 8px;
 }
@@ -532,7 +532,7 @@ input:focus, select:focus, textarea:focus {
 .meal-card {
   background: var(--surface-alt);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 8px;
   padding: 14px;
   margin-bottom: 10px;
 }
@@ -540,7 +540,7 @@ input:focus, select:focus, textarea:focus {
   border: 1px dashed var(--teal);
   background: var(--surface);
   color: var(--teal);
-  border-radius: 999px;
+  border-radius: 4px;
   padding: 5px 10px;
   font-size: 12px;
   font-weight: 700;
@@ -575,7 +575,7 @@ input:focus, select:focus, textarea:focus {
   color: var(--muted); font-size: 11px; font-weight: 700; cursor: pointer;
 }
 .bottom-nav .nav-pill {
-  width: 42px; height: 28px; border-radius: 999px;
+  width: 42px; height: 28px; border-radius: 6px;
   display: flex; align-items: center; justify-content: center;
 }
 .bottom-nav .nav-btn.active { color: var(--teal); }
@@ -597,7 +597,7 @@ input:focus, select:focus, textarea:focus {
   max-width: 560px;
   max-height: 88vh;
   overflow-y: auto;
-  border-radius: 26px 26px 0 0;
+  border-radius: 12px 12px 0 0;
   padding: 20px 20px 28px;
 }
 .modal-top {
@@ -608,7 +608,7 @@ input:focus, select:focus, textarea:focus {
 }
 .icon-close {
   width: 34px; height: 34px;
-  border-radius: 50%;
+  border-radius: 6px;
   border: none;
   background: var(--surface-alt);
   font-size: 22px;
@@ -626,7 +626,7 @@ input:focus, select:focus, textarea:focus {
   color: var(--toast-ink);
   border: 1px solid var(--border);
   padding: 12px 18px;
-  border-radius: 999px;
+  border-radius: 8px;
   font-size: 13.5px;
   font-weight: 600;
   display: flex;
@@ -651,7 +651,7 @@ input:focus, select:focus, textarea:focus {
   padding: 34px 18px;
   background: var(--surface);
   border: 1.5px dashed var(--border);
-  border-radius: 20px;
+  border-radius: 8px;
   color: var(--muted);
 }
 
@@ -661,7 +661,7 @@ input:focus, select:focus, textarea:focus {
   .bottom-nav { display: none; }
   .main-content { padding: 28px 32px 48px; }
   .modal-backdrop { align-items: center; }
-  .modal-sheet { border-radius: 26px; }
+  .modal-sheet { border-radius: 10px; }
   .toast { bottom: 28px; }
 }
 
@@ -669,7 +669,7 @@ input:focus, select:focus, textarea:focus {
 .match-box {
   background: var(--surface-alt);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 6px;
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -681,7 +681,7 @@ input:focus, select:focus, textarea:focus {
   justify-content: space-between;
   gap: 8px;
   padding: 9px 10px;
-  border-radius: 10px;
+  border-radius: 5px;
   background: var(--surface);
   border: 1px solid transparent;
   cursor: pointer;
@@ -696,7 +696,7 @@ input:focus, select:focus, textarea:focus {
   background: var(--teal-soft);
   color: var(--teal);
   font-weight: 700;
-  border-radius: 10px;
+  border-radius: 5px;
   padding: 9px 12px;
   font-size: 13px;
   cursor: pointer;
@@ -712,7 +712,7 @@ input:focus, select:focus, textarea:focus {
   border: 1.5px dashed var(--teal);
   background: var(--teal-soft);
   color: var(--teal);
-  border-radius: 16px;
+  border-radius: 6px;
   padding: 13px 16px;
   font-size: 14px;
   font-weight: 800;
@@ -723,7 +723,7 @@ input:focus, select:focus, textarea:focus {
 .size-tag {
   display: inline-block;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--teal-soft);
   color: var(--teal);
   font-size: 11px;
@@ -739,7 +739,7 @@ input:focus, select:focus, textarea:focus {
   align-items: center;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 8px;
   padding: 12px;
   cursor: pointer;
   box-shadow: var(--shadow);
@@ -748,7 +748,7 @@ input:focus, select:focus, textarea:focus {
 .recipe-thumb {
   width: 68px;
   height: 68px;
-  border-radius: 14px;
+  border-radius: 6px;
   object-fit: cover;
   flex-shrink: 0;
   background: var(--surface-alt);
@@ -756,7 +756,7 @@ input:focus, select:focus, textarea:focus {
 .recipe-thumb-placeholder {
   width: 68px;
   height: 68px;
-  border-radius: 14px;
+  border-radius: 6px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -769,7 +769,7 @@ input:focus, select:focus, textarea:focus {
   width: 100%;
   max-height: 240px;
   object-fit: cover;
-  border-radius: 16px;
+  border-radius: 8px;
   margin-bottom: 12px;
 }
 .ing-row {
@@ -795,7 +795,7 @@ textarea {
   border: 1.5px solid var(--border);
   background: var(--surface);
   color: var(--ink);
-  border-radius: 14px;
+  border-radius: 6px;
   padding: 10px 12px;
   font: inherit;
   min-height: 92px;

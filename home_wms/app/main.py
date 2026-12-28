@@ -24,7 +24,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Home WMS",
-    version="0.2.0",
+    version="0.2.1",
     description="Home Warehouse Management System add-on for Home Assistant",
     lifespan=lifespan,
 )
@@ -51,7 +51,7 @@ app.include_router(settings.router)
 
 @app.get("/api/health")
 def health_check() -> dict:
-    return {"status": "ok", "app": "Home WMS", "version": "0.2.0"}
+    return {"status": "ok", "app": "Home WMS", "version": "0.2.1"}
 
 
 if STATIC_DIR.exists():
