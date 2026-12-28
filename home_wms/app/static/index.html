@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0F766E">
+  <title>Home WMS</title>
+  <link rel="stylesheet" href="static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Desktop / Tablet Side Rail -->
+    <aside class="side-rail">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+        </div>
+        <div>
+          <div class="brand-name">Home WMS</div>
+          <div class="brand-sub">Home Assistant Add-on</div>
+        </div>
+      </div>
+
+      <nav class="rail-nav">
+        <button class="nav-btn active" data-tab="pantry">
+          <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+          <span class="nav-label">Pantry</span>
+        </button>
+        <button class="nav-btn" data-tab="add">
+          <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+          <span class="nav-label">Snap</span>
+        </button>
+        <button class="nav-btn" data-tab="scan">
+          <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span>
+          <span class="nav-label">Scan</span>
+        </button>
+        <button class="nav-btn" data-tab="grocery">
+          <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></span>
+          <span class="nav-label">Grocery</span>
+        </button>
+        <button class="nav-btn" data-tab="settings">
+          <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+          <span class="nav-label">Settings</span>
+        </button>
+      </nav>
+    </aside>
+
+    <!-- Main Scroll Area -->
+    <main class="main-content">
+      <!-- TAB 1: PANTRY -->
+      <section id="tab-pantry" class="tab-panel active">
+        <header class="top-bar">
+          <h1>My Pantry</h1>
+          <span id="ha-status-chip" class="status-chip chip-keep">Keep Sync</span>
+        </header>
+
+        <div class="summary-grid" id="summary-cards">
+          <div class="sum-card" data-quick-filter="all">
+            <div class="sum-val" id="sum-total">0</div>
+            <div class="sum-label">Tracked</div>
+          </div>
+          <div class="sum-card sum-warn" data-quick-filter="low">
+            <div class="sum-val" id="sum-low">0</div>
+            <div class="sum-label">Low Stock</div>
+          </div>
+          <div class="sum-card sum-exp" data-quick-filter="expiring">
+            <div class="sum-val" id="sum-expiring">0</div>
+            <div class="sum-label">Expiring</div>
+          </div>
+          <div class="sum-card sum-open" data-quick-filter="opened">
+            <div class="sum-val" id="sum-opened">0</div>
+            <div class="sum-label">Opened</div>
+          </div>
+        </div>
+
+        <div class="search-row">
+          <input type="search" id="pantry-search" placeholder="Search items, barcodes, zones…">
+          <select id="pantry-zone-select" aria-label="Filter by zone">
+            <option value="">All Zones</option>
+          </select>
+        </div>
+
+        <div class="chip-scroll" id="filter-chips">
+          <button class="chip active" data-filter="">All</button>
+          <button class="chip" data-filter="low">Low Stock</button>
+          <button class="chip" data-filter="expiring">Expiring Soon</button>
+          <button class="chip" data-filter="opened">Opened</button>
+          <button class="chip" data-filter="leftovers">Leftovers</button>
+        </div>
+
+        <div id="items-list" class="card-list"></div>
+      </section>
+
+      <!-- TAB 2: SNAP & LOG -->
+      <section id="tab-add" class="tab-panel">
+        <header class="top-bar">
+          <h1>Snap &amp; Log</h1>
+          <span id="ai-provider-chip" class="status-chip chip-teal">AI Assist</span>
+        </header>
+
+        <div class="mode-tabs">
+          <button class="mode-btn active" data-add-mode="leftover">Leftover</button>
+          <button class="mode-btn" data-add-mode="upc">UPC</button>
+          <button class="mode-btn" data-add-mode="receipt">Receipt</button>
+          <button class="mode-btn" data-add-mode="photo">Photo</button>
+          <button class="mode-btn" data-add-mode="manual">Manual</button>
+        </div>
+
+        <!-- Quick Leftover / Freezer Label -->
+        <div id="mode-leftover" class="add-card active">
+          <h2>One-Tap Leftover / Freezer Label</h2>
+          <p class="muted">Creates a dated container with a compact 14×40 mm QR sticker.</p>
+          <form id="leftover-form" class="form-stack">
+            <label>What is it?
+              <input type="text" id="lo-name" placeholder="e.g., Beef Chili, Lasagna, Chicken Soup" required>
+            </label>
+            <div class="two-col">
+              <label>Storage
+                <select id="lo-storage">
+                  <option value="fridge">Fridge (4 days)</option>
+                  <option value="freezer">Freezer (90 days)</option>
+                </select>
+              </label>
+              <label>Days Fresh
+                <input type="number" id="lo-days" value="4" min="1" max="730">
+              </label>
+            </div>
+            <label>Zone / Bin (optional)
+              <select id="lo-zone"></select>
+            </label>
+            <button type="submit" class="btn btn-teal btn-lg">Create &amp; Preview QR Label</button>
+          </form>
+        </div>
+
+        <!-- Hybrid UPC Barcode -->
+        <div id="mode-upc" class="add-card">
+          <h2>Smart Hybrid UPC Barcode</h2>
+          <p class="muted">Checks your inventory first, then Open Food Facts.</p>
+          <div class="search-row">
+            <input type="text" id="upc-input" placeholder="Enter or scan UPC barcode…">
+            <button type="button" class="btn btn-teal" id="upc-lookup-btn">Lookup</button>
+          </div>
+          <button type="button" class="btn btn-outline" id="upc-camera-btn">Start Camera Barcode Scan</button>
+          <div id="upc-camera-box" class="camera-box hidden"></div>
+          <div id="upc-result" class="mt-12"></div>
+        </div>
+
+        <!-- AI Receipt Capture -->
+        <div id="mode-receipt" class="add-card">
+          <h2>AI Receipt Scanner</h2>
+          <p class="muted">Snap a grocery receipt — AI extracts items, zones &amp; prices.</p>
+          <label class="file-drop">
+            <input type="file" id="receipt-file" accept="image/*" capture="environment">
+            <span>Tap to Take Receipt Photo or Choose Image</span>
+          </label>
+          <button type="button" class="btn btn-teal btn-lg mt-12" id="receipt-parse-btn">Analyze Receipt</button>
+          <div id="receipt-status" class="muted mt-8"></div>
+          <div id="receipt-results" class="mt-12"></div>
+        </div>
+
+        <!-- AI Product Photo -->
+        <div id="mode-photo" class="add-card">
+          <h2>AI Product Photo</h2>
+          <p class="muted">Great for unlabeled produce, bulk jars, or single items.</p>
+          <label class="file-drop">
+            <input type="file" id="product-file" accept="image/*" capture="environment">
+            <span>Tap to Snap Product Photo or Choose Image</span>
+          </label>
+          <button type="button" class="btn btn-teal btn-lg mt-12" id="product-parse-btn">Identify Product</button>
+          <div id="product-status" class="muted mt-8"></div>
+          <div id="product-result" class="mt-12"></div>
+        </div>
+
+        <!-- Manual Add -->
+        <div id="mode-manual" class="add-card">
+          <h2>Add Item Manually</h2>
+          <form id="manual-item-form" class="form-stack">
+            <label>Item Name
+              <input type="text" id="mi-name" placeholder="e.g., Whole Milk" required>
+            </label>
+            <div class="two-col">
+              <label>Quantity
+                <input type="number" id="mi-qty" value="1" step="0.5" min="0.1">
+              </label>
+              <label>Unit
+                <input type="text" id="mi-unit" value="pcs" placeholder="pcs, gal, box">
+              </label>
+            </div>
+            <div class="two-col">
+              <label>Zone / Bin
+                <select id="mi-zone"></select>
+              </label>
+              <label>UPC Barcode (optional)
+                <input type="text" id="mi-barcode" placeholder="Optional">
+              </label>
+            </div>
+            <div class="two-col">
+              <label>Par Level (Keep at least)
+                <input type="number" id="mi-par" value="1" step="1" min="0">
+              </label>
+              <label>Restock Qty (Buy)
+                <input type="number" id="mi-restock" value="1" step="1" min="1">
+              </label>
+            </div>
+            <div class="two-col">
+              <label>Expiry Date
+                <input type="date" id="mi-expiry">
+              </label>
+              <label>Days After Opening
+                <input type="number" id="mi-open-days" placeholder="e.g., 7" min="1">
+              </label>
+            </div>
+            <div class="two-col">
+              <label>Price ($)
+                <input type="number" id="mi-price" step="0.01" min="0" placeholder="4.29">
+              </label>
+              <label>Store
+                <input type="text" id="mi-store" placeholder="e.g., Costco">
+              </label>
+            </div>
+            <button type="submit" class="btn btn-teal btn-lg">Save Item</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 3: SCAN QR -->
+      <section id="tab-scan" class="tab-panel">
+        <header class="top-bar">
+          <h1>Scan QR</h1>
+          <span class="status-chip chip-green">5-sec Undo</span>
+        </header>
+
+        <div class="card">
+          <div class="search-row">
+            <input type="text" id="scan-code-input" placeholder="Short code (e.g., A7K2)">
+            <button type="button" class="btn btn-teal" id="scan-go-btn">Open</button>
+          </div>
+          <button type="button" class="btn btn-outline mt-8" id="qr-camera-btn">Start Camera QR Scanner</button>
+          <div id="qr-camera-box" class="camera-box hidden"></div>
+        </div>
+
+        <div id="scan-result" class="mt-12"></div>
+      </section>
+
+      <!-- TAB 4: GROCERY & COOK -->
+      <section id="tab-grocery" class="tab-panel">
+        <header class="top-bar">
+          <h1>Grocery List</h1>
+          <button type="button" class="btn btn-keep" id="sync-keep-btn">Sync to Keep</button>
+        </header>
+
+        <div id="grocery-sync-banner" class="keep-banner"></div>
+
+        <div class="card">
+          <form id="grocery-add-form" class="search-row">
+            <input type="text" id="grocery-input" placeholder="Add grocery item…" required>
+            <input type="number" id="grocery-qty" value="1" min="1" step="1" style="max-width:74px;">
+            <button type="submit" class="btn btn-teal">Add</button>
+          </form>
+          <div id="grocery-list" class="mt-12"></div>
+        </div>
+
+        <div class="card mt-16">
+          <div class="card-header-row">
+            <div>
+              <h2>What Can I Cook Tonight?</h2>
+              <p class="muted">Prioritizes items expiring soon using your configured AI provider.</p>
+            </div>
+            <button type="button" class="btn btn-teal" id="cook-btn">Suggest</button>
+          </div>
+          <div id="meals-status" class="muted mt-8"></div>
+          <div id="meals-results" class="mt-12"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: ZONES & SETTINGS -->
+      <section id="tab-settings" class="tab-panel">
+        <header class="top-bar">
+          <h1>Zones &amp; Settings</h1>
+        </header>
+
+        <!-- Zones & Nested Bins -->
+        <div class="card">
+          <h2>Zones &amp; Nested Bins</h2>
+          <p class="muted">Organize shelves, drawers, freezer bins &amp; garage totes — each gets a Bin QR sticker.</p>
+          <form id="zone-form" class="form-stack mt-12">
+            <div class="two-col">
+              <input type="text" id="zone-name" placeholder="New zone or bin name" required>
+              <select id="zone-parent">
+                <option value="">Top-level Zone</option>
+              </select>
+            </div>
+            <button type="submit" class="btn btn-teal">Add Zone / Bin</button>
+          </form>
+          <div id="zones-tree" class="mt-12"></div>
+        </div>
+
+        <!-- Home Assistant & Google Keep -->
+        <div class="card mt-16">
+          <h2>Home Assistant &amp; Google Keep Sync</h2>
+          <form id="settings-form" class="form-stack mt-12">
+            <div id="ha-external-fields">
+              <label>Home Assistant URL
+                <input type="url" id="set-ha-url" placeholder="http://homeassistant.local:8123">
+              </label>
+              <label>Long-Lived Access Token
+                <input type="password" id="set-ha-token" placeholder="Paste HA token (saved securely)">
+              </label>
+            </div>
+            <div class="row-actions">
+              <button type="button" class="btn btn-outline" id="test-ha-btn">Test HA &amp; Load Todo Lists</button>
+              <span id="ha-test-msg" class="muted"></span>
+            </div>
+            <label>Synced Google Keep Todo Entity
+              <select id="set-todo-select">
+                <option value="todo.grocery_list">todo.grocery_list</option>
+              </select>
+              <input type="text" id="set-todo-entity" placeholder="todo.grocery_list" class="mt-6">
+            </label>
+            <label class="checkbox-line">
+              <input type="checkbox" id="set-auto-sync" checked>
+              <span>Automatically push low-stock items to Google Keep</span>
+            </label>
+
+            <hr class="divider">
+            <h3>AI Provider</h3>
+            <label>Active AI Backend
+              <select id="set-ai-provider">
+                <option value="gemini_free">Google Gemini</option>
+                <option value="ollama_local">Local Ollama</option>
+                <option value="disabled">Disabled (UPC &amp; manual only)</option>
+              </select>
+            </label>
+
+            <div id="ai-gemini-fields" class="form-stack">
+              <label>Gemini API Key
+                <input type="password" id="set-gemini-key" placeholder="Paste API key (leave blank to keep saved)">
+              </label>
+              <label>Gemini Model
+                <input type="text" id="set-gemini-model" value="gemini-2.5-flash">
+              </label>
+            </div>
+
+            <div id="ai-ollama-fields" class="form-stack hidden">
+              <label>Ollama URL
+                <input type="url" id="set-ollama-url" placeholder="http://127.0.0.1:11434">
+              </label>
+              <label>Ollama Model
+                <input type="text" id="set-ollama-model" value="qwen2.5:3b">
+              </label>
+            </div>
+
+            <hr class="divider">
+            <h3>Label Printer Bridge</h3>
+            <label>Printer Bridge URL (optional)
+              <input type="url" id="set-printer-url" placeholder="e.g., http://127.0.0.1:8765">
+            </label>
+            <div class="row-actions">
+              <button type="button" class="btn btn-outline btn-sm" style="width:auto;" id="check-printer-btn">Check Printer</button>
+              <button type="button" class="btn btn-teal btn-sm" id="test-print-btn">Print Test Label</button>
+              <span id="printer-test-msg" class="muted"></span>
+            </div>
+            <label>Public Base URL for QR Codes (optional)
+              <input type="url" id="set-public-url" placeholder="Defaults to current address">
+            </label>
+
+            <button type="submit" class="btn btn-teal btn-lg">Save Settings</button>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mobile Bottom Navigation Bar (Material You) -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="pantry">
+        <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+        <span class="nav-label">Pantry</span>
+      </button>
+      <button class="nav-btn" data-tab="add">
+        <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+        <span class="nav-label">Snap</span>
+      </button>
+      <button class="nav-btn" data-tab="scan">
+        <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span>
+        <span class="nav-label">Scan</span>
+      </button>
+      <button class="nav-btn" data-tab="grocery">
+        <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></span>
+        <span class="nav-label">Grocery</span>
+      </button>
+      <button class="nav-btn" data-tab="settings">
+        <span class="nav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+        <span class="nav-label">Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal for Item Details / Label Preview / Price History -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-top">
+        <h2 id="modal-title">Details</h2>
+        <button id="modal-close" class="icon-close" aria-label="Close">×</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast / 5-Second Undo Bar -->
+  <div id="toast" class="toast hidden">
+    <span id="toast-msg"></span>
+    <button id="toast-undo" class="toast-undo hidden">UNDO</button>
+  </div>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="static/app.js" defer></script>
+</body>
+</html>
