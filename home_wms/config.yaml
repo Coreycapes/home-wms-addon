@@ -1,6 +1,6 @@
 name: "Home WMS"
 slug: "home_wms"
-version: "0.2.7"
+version: "0.2.8"
 description: "Self-hosted home warehouse management system for Home Assistant with QR labels, barcode and receipt scanning, expiry tracking, price history, meal ideas, and shopping list sync."
 arch:
   - amd64

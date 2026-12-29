@@ -23,7 +23,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Home WMS",
-    version="0.2.7",
+    version="0.2.8",
     description="Home Warehouse Management System add-on for Home Assistant",
     lifespan=lifespan,
 )

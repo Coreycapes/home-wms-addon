@@ -39,9 +39,14 @@ async def _call_gemini(
     image_bytes: bytes | None = None,
     mime_type: str = "image/jpeg",
 ) -> Any:
-    if not settings.gemini_api_key:
+    api_key = settings.gemini_api_key.strip()
+    if not api_key:
         raise AIConfigError(
             "Gemini API key is not set. Add your API key in Settings, or switch to Local Ollama."
+        )
+    if any(ch.isspace() for ch in api_key):
+        raise AIConfigError(
+            "Your saved Gemini API key looks invalid (it contains spaces). Open Settings and paste your Google AI Studio key (starts with AIza…)."
         )
     model = settings.gemini_model.strip() or "gemini-2.5-flash"
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -66,12 +71,31 @@ async def _call_gemini(
     }
 
     async with httpx.AsyncClient(timeout=35.0) as client:
-        res = await client.post(url, params={"key": settings.gemini_api_key}, json=body)
+        res = await client.post(
+            url,
+            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+            json=body,
+        )
         if res.status_code == 429:
             raise RuntimeError(
                 "Gemini API rate limit reached (HTTP 429). Wait a moment and try again, or switch to Local Ollama."
             )
-        res.raise_for_status()
+        if res.status_code >= 400:
+            err_msg = ""
+            try:
+                err_json = res.json()
+                err_msg = str((err_json.get("error") or {}).get("message") or "")
+            except Exception:
+                err_msg = ""
+            low = err_msg.lower()
+            if res.status_code in (400, 401, 403) and (
+                "api key" in low or "api_key" in low or "unauthenticated" in low or "permission" in low
+            ):
+                raise AIConfigError(
+                    "Invalid Gemini API key. Open Settings, paste your Google AI Studio key (starts with AIza…), and tap Save Settings."
+                )
+            detail = err_msg or f"HTTP {res.status_code}"
+            raise RuntimeError(f"Gemini API error ({res.status_code}): {detail}")
         data = res.json()
 
     candidates = data.get("candidates") or []

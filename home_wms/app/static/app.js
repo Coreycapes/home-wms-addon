@@ -1158,6 +1158,13 @@
 
     function handlePicked(file) {
       if (!file) return;
+      const mime = (file.type || "").toLowerCase();
+      const fname = (file.name || "").toLowerCase();
+      const looksLikeImage = !mime || mime.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif|gif|bmp)$/.test(fname);
+      if (!looksLikeImage) {
+        showToast("Please select an image file (JPG, PNG, WebP, or HEIC).");
+        return;
+      }
       onFile(file);
       if (preview) {
         const url = URL.createObjectURL(file);

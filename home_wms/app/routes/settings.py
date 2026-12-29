@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from app.config import is_supervisor_mode, load_settings, save_settings
+from app.config import MASKED_VALUE, is_supervisor_mode, load_settings, save_settings
 from app.services.ha_client import HomeAssistantClient
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -114,6 +114,15 @@ def update_settings(payload: SettingsUpdate, request: Request) -> dict:
     _require_trusted_settings_access(request)
     data = payload.model_dump(exclude_unset=True)
     _validate_url_fields(data)
+    raw_key = data.get("gemini_api_key")
+    if isinstance(raw_key, str):
+        cleaned = raw_key.strip()
+        if cleaned and cleaned != MASKED_VALUE and any(ch.isspace() for ch in cleaned):
+            raise HTTPException(
+                status_code=400,
+                detail="That doesn't look like a Gemini API key (keys cannot contain spaces and start with AIza…). Copy your key from Google AI Studio and try again.",
+            )
+        data["gemini_api_key"] = cleaned
     updated = save_settings(data)
     return updated.to_public_dict()
 
