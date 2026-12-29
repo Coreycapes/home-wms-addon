@@ -230,11 +230,14 @@
         <!-- AI Receipt Capture -->
         <div id="mode-receipt" class="add-card">
           <h2>AI Receipt Scanner</h2>
-          <p class="muted">Snap a grocery receipt — AI extracts items, zones &amp; prices.</p>
-          <label class="file-drop">
-            <input type="file" id="receipt-file" accept="image/*" capture="environment">
-            <span>Tap to Take Receipt Photo or Choose Image</span>
-          </label>
+          <p class="muted">Snap a grocery receipt or pick an existing photo — AI extracts items, zones &amp; prices.</p>
+          <div class="row-actions mt-8" style="flex-wrap:nowrap;">
+            <button type="button" class="btn btn-teal" style="width:100%;" id="receipt-camera-btn">Take Photo</button>
+            <button type="button" class="btn btn-outline" style="width:100%;" id="receipt-gallery-btn">Choose Photo</button>
+          </div>
+          <input type="file" id="receipt-camera-file" accept="image/*" capture="environment" class="hidden">
+          <input type="file" id="receipt-file" accept="image/*" class="hidden">
+          <div id="receipt-preview" class="muted mt-8 hidden"></div>
           <button type="button" class="btn btn-teal btn-lg mt-12" id="receipt-parse-btn">Analyze Receipt</button>
           <div id="receipt-status" class="muted mt-8"></div>
           <div id="receipt-results" class="mt-12"></div>
@@ -244,10 +247,13 @@
         <div id="mode-photo" class="add-card">
           <h2>AI Product Photo</h2>
           <p class="muted">Great for unlabeled produce, bulk jars, or single items.</p>
-          <label class="file-drop">
-            <input type="file" id="product-file" accept="image/*" capture="environment">
-            <span>Tap to Snap Product Photo or Choose Image</span>
-          </label>
+          <div class="row-actions mt-8" style="flex-wrap:nowrap;">
+            <button type="button" class="btn btn-teal" style="width:100%;" id="product-camera-btn">Take Photo</button>
+            <button type="button" class="btn btn-outline" style="width:100%;" id="product-gallery-btn">Choose Photo</button>
+          </div>
+          <input type="file" id="product-camera-file" accept="image/*" capture="environment" class="hidden">
+          <input type="file" id="product-file" accept="image/*" class="hidden">
+          <div id="product-preview" class="muted mt-8 hidden"></div>
           <button type="button" class="btn btn-teal btn-lg mt-12" id="product-parse-btn">Identify Product</button>
           <div id="product-status" class="muted mt-8"></div>
           <div id="product-result" class="mt-12"></div>

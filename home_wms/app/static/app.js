@@ -18,6 +18,8 @@
     qrScanner: null,
     upcScanner: null,
     receiptData: null,
+    receiptFile: null,
+    productFile: null,
   };
 
   // Detect QR landing route (/c/CODE or /b/CODE) cleanly
@@ -1146,16 +1148,67 @@
     if (code) performScan(code);
   });
 
+  // Helper to wire Camera + Gallery pickers with thumbnail preview
+  function wireImagePickers({ cameraBtnId, galleryBtnId, cameraInputId, galleryInputId, previewId, onFile }) {
+    const camBtn = document.getElementById(cameraBtnId);
+    const galBtn = document.getElementById(galleryBtnId);
+    const camInput = document.getElementById(cameraInputId);
+    const galInput = document.getElementById(galleryInputId);
+    const preview = document.getElementById(previewId);
+
+    function handlePicked(file) {
+      if (!file) return;
+      onFile(file);
+      if (preview) {
+        const url = URL.createObjectURL(file);
+        preview.classList.remove("hidden");
+        preview.innerHTML = `
+          <div class="zone-row" style="gap:10px;align-items:center;">
+            <img src="${url}" alt="Selected photo" style="width:48px;height:48px;object-fit:cover;border-radius:8px;border:1px solid var(--border);">
+            <div style="min-width:0;flex:1;">
+              <strong style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(file.name || "Photo ready")}</strong>
+              <span class="muted">${Math.max(1, Math.round(file.size / 1024))} KB · Ready to analyze</span>
+            </div>
+          </div>`;
+      }
+    }
+
+    camBtn?.addEventListener("click", () => { if (camInput) { camInput.value = ""; camInput.click(); } });
+    galBtn?.addEventListener("click", () => { if (galInput) { galInput.value = ""; galInput.click(); } });
+    camInput?.addEventListener("change", (e) => handlePicked(e.target.files && e.target.files[0]));
+    galInput?.addEventListener("change", (e) => handlePicked(e.target.files && e.target.files[0]));
+  }
+
+  wireImagePickers({
+    cameraBtnId: "receipt-camera-btn",
+    galleryBtnId: "receipt-gallery-btn",
+    cameraInputId: "receipt-camera-file",
+    galleryInputId: "receipt-file",
+    previewId: "receipt-preview",
+    onFile: (file) => { state.receiptFile = file; },
+  });
+
+  wireImagePickers({
+    cameraBtnId: "product-camera-btn",
+    galleryBtnId: "product-gallery-btn",
+    cameraInputId: "product-camera-file",
+    galleryInputId: "product-file",
+    previewId: "product-preview",
+    onFile: (file) => { state.productFile = file; },
+  });
+
   // AI Receipt Scanning
   document.getElementById("receipt-parse-btn").addEventListener("click", async () => {
-    const input = document.getElementById("receipt-file");
+    const file = state.receiptFile
+      || document.getElementById("receipt-file")?.files?.[0]
+      || document.getElementById("receipt-camera-file")?.files?.[0];
     const status = document.getElementById("receipt-status");
     const results = document.getElementById("receipt-results");
-    if (!input.files.length) { showToast("Pick or snap a receipt photo first."); return; }
+    if (!file) { showToast("Take a receipt photo or choose one from your gallery first."); return; }
     status.textContent = "Analyzing receipt with AI…";
     results.innerHTML = "";
     const fd = new FormData();
-    fd.append("file", input.files[0]);
+    fd.append("file", file);
     try {
       const data = await apiFetch("api/ai/receipt", { method: "POST", body: fd });
       state.receiptData = data;
@@ -1184,6 +1237,9 @@
           body: JSON.stringify({ store: data.store || null, purchased_at: data.purchased_at || null, items: chosen }),
         });
         showToast(`Imported ${saved.created_count} item(s)!`);
+        state.receiptFile = null;
+        const prev = document.getElementById("receipt-preview");
+        if (prev) { prev.innerHTML = ""; prev.classList.add("hidden"); }
         results.innerHTML = "";
         status.textContent = "";
         loadPantry();
@@ -1195,14 +1251,16 @@
 
   // AI Product Photo Identification
   document.getElementById("product-parse-btn").addEventListener("click", async () => {
-    const input = document.getElementById("product-file");
+    const file = state.productFile
+      || document.getElementById("product-file")?.files?.[0]
+      || document.getElementById("product-camera-file")?.files?.[0];
     const status = document.getElementById("product-status");
     const out = document.getElementById("product-result");
-    if (!input.files.length) { showToast("Pick or snap a product photo first."); return; }
+    if (!file) { showToast("Take a product photo or choose one from your gallery first."); return; }
     status.textContent = "Identifying product…";
     out.innerHTML = "";
     const fd = new FormData();
-    fd.append("file", input.files[0]);
+    fd.append("file", file);
     try {
       const p = await apiFetch("api/ai/product", { method: "POST", body: fd });
       status.textContent = `Identified via ${p.provider}`;
