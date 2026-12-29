@@ -102,7 +102,7 @@ def load_settings() -> AppSettings:
     merged: dict = {}
 
     # 1. Home Assistant Add-on options (lowest priority, overridden by UI settings)
-    options_path = Path("/data/options.json")
+    options_path = Path(os.environ.get("HOME_WMS_OPTIONS_PATH", "/data/options.json"))
     if options_path.exists():
         try:
             ha_opts = json.loads(options_path.read_text(encoding="utf-8"))
@@ -111,13 +111,18 @@ def load_settings() -> AppSettings:
         except Exception:
             pass
 
-    # 2. Persistent UI settings file
+    # 2. Persistent UI settings file (do not let empty secrets clobber HA Add-on options)
     settings_path = get_settings_path()
     if settings_path.exists():
         try:
             saved = json.loads(settings_path.read_text(encoding="utf-8"))
             if isinstance(saved, dict):
-                merged.update(saved)
+                for k, v in saved.items():
+                    if v is None:
+                        continue
+                    if k in ("gemini_api_key", "ha_token") and v == "" and merged.get(k):
+                        continue
+                    merged[k] = v
         except Exception:
             pass
 

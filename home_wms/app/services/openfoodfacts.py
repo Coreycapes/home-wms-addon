@@ -1,4 +1,4 @@
-"""Free Open Food Facts API client for factory UPC barcode lookup ($0 forever)."""
+"""Open Food Facts API client for factory UPC barcode lookup."""
 
 from __future__ import annotations
 

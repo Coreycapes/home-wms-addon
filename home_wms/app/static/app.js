@@ -28,6 +28,9 @@
       const prefix = match[1].replace(/\/$/, "");
       return { apiBase: `${prefix}/`, landingType: match[2], landingCode: match[3].toUpperCase() };
     }
+    if (/^\/api\/hassio_ingress\/[^/]+$/.test(path)) {
+      return { apiBase: `${path}/`, landingType: null, landingCode: null };
+    }
     const base = path.endsWith("/") ? path : path.replace(/[^/]*$/, "");
     return { apiBase: base || "/", landingType: null, landingCode: null };
   }

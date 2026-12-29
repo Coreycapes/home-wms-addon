@@ -631,6 +631,7 @@ async def add_missing_to_grocery(recipe_id: int, payload: Optional[MissingToGroc
     now = utc_now_iso()
     added: list[str] = []
     skipped: list[str] = []
+    pending_sync: list[tuple[int, str]] = []
 
     with db_session() as conn:
         row = conn.execute("SELECT * FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
@@ -647,7 +648,6 @@ async def add_missing_to_grocery(recipe_id: int, payload: Optional[MissingToGroc
                 if not i["in_pantry"] and (i.get("item_name") or i.get("raw_text") or "").strip()
             ]
 
-        client = HomeAssistantClient(settings)
         for name in to_add:
             existing = conn.execute(
                 "SELECT id FROM grocery_queue WHERE LOWER(item_name) = LOWER(?) AND status = 'pending' LIMIT 1",
@@ -664,17 +664,29 @@ async def add_missing_to_grocery(recipe_id: int, payload: Optional[MissingToGroc
                 (name, settings.ha_todo_entity, now),
             )
             entry_id = int(cur.lastrowid)
+            added.append(name)
             if req.sync_now and settings.ha_configured() and settings.ha_todo_entity:
-                try:
-                    label = format_grocery_label(name, 1, "each")
-                    await client.add_todo_item(settings.ha_todo_entity, label)
+                pending_sync.append((entry_id, format_grocery_label(name, 1, "each")))
+
+    # Perform Home Assistant network calls outside the SQLite write lock
+    if pending_sync:
+        client = HomeAssistantClient(settings)
+        sync_results: list[tuple[int, bool, Optional[str]]] = []
+        for entry_id, label in pending_sync:
+            try:
+                await client.add_todo_item(settings.ha_todo_entity, label)
+                sync_results.append((entry_id, True, None))
+            except Exception as exc:
+                sync_results.append((entry_id, False, str(exc)))
+        with db_session() as conn:
+            for entry_id, ok, err in sync_results:
+                if ok:
                     conn.execute(
                         "UPDATE grocery_queue SET ha_synced = 1, synced_at = ?, last_error = NULL WHERE id = ?",
                         (utc_now_iso(), entry_id),
                     )
-                except Exception as exc:
-                    conn.execute("UPDATE grocery_queue SET last_error = ? WHERE id = ?", (str(exc), entry_id))
-            added.append(name)
+                else:
+                    conn.execute("UPDATE grocery_queue SET last_error = ? WHERE id = ?", (err, entry_id))
 
     return {
         "added_count": len(added),
