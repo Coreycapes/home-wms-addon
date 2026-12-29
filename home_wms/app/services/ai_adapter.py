@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from app.config import AppSettings
+from app.config import DEFAULT_GEMINI_MODEL, AppSettings
 
 
 class AIConfigError(RuntimeError):
@@ -48,7 +48,7 @@ async def _call_gemini(
         raise AIConfigError(
             "Your saved Gemini API key looks invalid (it contains spaces). Open Settings and paste your Google AI Studio key (starts with AIza…)."
         )
-    model = settings.gemini_model.strip() or "gemini-2.5-flash"
+    model = settings.gemini_model.strip() or DEFAULT_GEMINI_MODEL
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
     parts: list[dict[str, Any]] = [{"text": prompt}]
@@ -71,11 +71,13 @@ async def _call_gemini(
     }
 
     async with httpx.AsyncClient(timeout=35.0) as client:
-        res = await client.post(
-            url,
-            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-            json=body,
-        )
+        headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+        res = await client.post(url, headers=headers, json=body)
+        if res.status_code == 404 and model != DEFAULT_GEMINI_MODEL:
+            fallback_url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/{DEFAULT_GEMINI_MODEL}:generateContent"
+            )
+            res = await client.post(fallback_url, headers=headers, json=body)
         if res.status_code == 429:
             raise RuntimeError(
                 "Gemini API rate limit reached (HTTP 429). Wait a moment and try again, or switch to Local Ollama."

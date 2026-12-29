@@ -12,6 +12,13 @@ from pydantic import BaseModel, Field
 AIProvider = Literal["gemini_free", "ollama_local", "disabled"]
 
 MASKED_VALUE = "••••••••"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEPRECATED_GEMINI_MODELS = {
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+    "gemini-1.5-flash",
+    "gemini-1.5-pro",
+}
 
 
 def get_data_dir() -> Path:
@@ -67,7 +74,7 @@ class AppSettings(BaseModel):
     ha_todo_entity: str = Field(default="todo.grocery_list")
     ai_provider: AIProvider = Field(default="gemini_free")
     gemini_api_key: str = Field(default="")
-    gemini_model: str = Field(default="gemini-2.5-flash")
+    gemini_model: str = Field(default=DEFAULT_GEMINI_MODEL)
     ollama_url: str = Field(default="http://127.0.0.1:11434")
     ollama_model: str = Field(default="qwen2.5:3b")
     printer_bridge_url: str = Field(default="")
@@ -129,6 +136,10 @@ def load_settings() -> AppSettings:
     # Keep default Ollama URL friendly inside Docker/HA add-on
     if is_supervisor_mode() and "ollama_url" not in merged:
         merged["ollama_url"] = "http://host.docker.internal:11434"
+
+    # Auto-migrate deprecated Gemini model IDs to the current default
+    if str(merged.get("gemini_model") or "").strip().lower() in DEPRECATED_GEMINI_MODELS:
+        merged["gemini_model"] = DEFAULT_GEMINI_MODEL
 
     return AppSettings(**merged)
 

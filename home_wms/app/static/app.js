@@ -1786,7 +1786,7 @@
       document.getElementById("set-auto-sync").checked = s.auto_sync_ha !== false;
       document.getElementById("set-ai-provider").value = s.ai_provider || "gemini_free";
       document.getElementById("set-gemini-key").value = s.gemini_api_key || "";
-      document.getElementById("set-gemini-model").value = s.gemini_model || "gemini-2.5-flash";
+      document.getElementById("set-gemini-model").value = s.gemini_model || "gemini-3.5-flash-lite";
       document.getElementById("set-ollama-url").value = s.ollama_url || "http://127.0.0.1:11434";
       document.getElementById("set-ollama-model").value = s.ollama_model || "qwen2.5:3b";
       document.getElementById("set-printer-url").value = s.printer_bridge_url || "";
