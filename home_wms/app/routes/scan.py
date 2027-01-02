@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from app.database import db_session, utc_now_iso
+from app.database import db_session, generate_short_code, utc_now_iso
 from app.services.openfoodfacts import lookup_barcode
 from app.services.restock import (
     get_item_active_qty,
@@ -27,6 +27,10 @@ MAX_SCAN_IMAGE_BYTES = 15 * 1024 * 1024  # 15 MB
 class ConsumeRequest(BaseModel):
     amount: float = Field(default=1, gt=0)
     consume_all: bool = False
+
+
+class OpenRequest(BaseModel):
+    split_one: bool = False
 
 
 @router.post("/scan/decode-image")
@@ -169,7 +173,7 @@ def resolve_scan_code(code: str) -> dict:
 
 
 @router.post("/scan/{code}/open")
-def mark_lot_opened(code: str) -> dict:
+def mark_lot_opened(code: str, payload: Optional[OpenRequest] = None) -> dict:
     clean = code.strip().upper()
     with db_session() as conn:
         lot_row = conn.execute("SELECT * FROM stock_lots WHERE UPPER(short_code) = ?", (clean,)).fetchone()
@@ -177,6 +181,8 @@ def mark_lot_opened(code: str) -> dict:
             raise HTTPException(status_code=404, detail="Lot not found.")
         if lot_row["status"] == "consumed":
             raise HTTPException(status_code=400, detail="This lot is already marked consumed.")
+        if lot_row["status"] == "opened":
+            raise HTTPException(status_code=400, detail="This lot is already marked opened.")
 
         item = conn.execute("SELECT * FROM items WHERE id = ?", (lot_row["item_id"],)).fetchone()
         prev_state = dict(lot_row)
@@ -184,6 +190,55 @@ def mark_lot_opened(code: str) -> dict:
         opened_expiry = lot_row["opened_expiry_date"]
         if item and item["open_shelf_life_days"]:
             opened_expiry = (date.today() + timedelta(days=int(item["open_shelf_life_days"]))).isoformat()
+
+        old_qty = float(lot_row["quantity"] or 0)
+        if payload and payload.split_one and old_qty > 1:
+            remaining = round(old_qty - 1.0, 3)
+            conn.execute(
+                "UPDATE stock_lots SET quantity = ? WHERE id = ?",
+                (remaining, lot_row["id"]),
+            )
+            new_code = generate_short_code(conn, "stock_lots")
+            lcur = conn.execute(
+                """
+                INSERT INTO stock_lots (
+                    item_id, zone_id, short_code, quantity, status,
+                    expiry_date, date_made, opened_at, opened_expiry_date,
+                    is_leftover, notes, created_at
+                ) VALUES (?, ?, ?, 1, 'opened', ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    lot_row["item_id"],
+                    lot_row["zone_id"],
+                    new_code,
+                    lot_row["expiry_date"],
+                    lot_row["date_made"],
+                    now,
+                    opened_expiry,
+                    lot_row["is_leftover"],
+                    lot_row["notes"],
+                    now,
+                ),
+            )
+            new_opened_id = int(lcur.lastrowid)
+            prev_state["split_lot_id"] = new_opened_id
+            cur = conn.execute(
+                """
+                INSERT INTO action_history (action_type, lot_id, prev_state_json, created_at)
+                VALUES ('open', ?, ?, ?)
+                """,
+                (lot_row["id"], json.dumps(prev_state), now),
+            )
+            new_opened_row = conn.execute("SELECT * FROM stock_lots WHERE id = ?", (new_opened_id,)).fetchone()
+            detail = _load_lot_detail(conn, new_opened_row)
+            detail["action_id"] = int(cur.lastrowid)
+            detail["split"] = True
+            detail["message"] = (
+                f"Opened 1 ({remaining:g} still sealed) — best used by {opened_expiry}."
+                if opened_expiry
+                else f"Opened 1 ({remaining:g} still sealed)."
+            )
+            return detail
 
         conn.execute(
             """
@@ -203,6 +258,7 @@ def mark_lot_opened(code: str) -> dict:
         updated = conn.execute("SELECT * FROM stock_lots WHERE id = ?", (lot_row["id"],)).fetchone()
         detail = _load_lot_detail(conn, updated)
         detail["action_id"] = int(cur.lastrowid)
+        detail["split"] = False
         detail["message"] = (
             f"Marked opened — best used by {opened_expiry}."
             if opened_expiry
@@ -276,6 +332,9 @@ def undo_action(action_id: int) -> dict:
         lot_exists = conn.execute("SELECT id FROM stock_lots WHERE id = ?", (prev["id"],)).fetchone()
         if not lot_exists:
             raise HTTPException(status_code=404, detail="The original stock lot was deleted and cannot be restored.")
+
+        if prev.get("split_lot_id"):
+            conn.execute("DELETE FROM stock_lots WHERE id = ?", (prev["split_lot_id"],))
 
         conn.execute(
             """

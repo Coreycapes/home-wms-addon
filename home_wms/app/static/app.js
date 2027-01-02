@@ -523,7 +523,14 @@
             else if (item.days_left <= 3) badges.push(`<span class="badge b-amber">${item.days_left}d left</span>`);
             else if (item.days_left <= 7) badges.push(`<span class="badge b-gray">${item.days_left}d</span>`);
           }
-          if (item.opened_count > 0) badges.push(`<span class="badge b-blue">Opened</span>`);
+          if (item.opened_qty > 0) {
+            badges.push(`<span class="badge b-amber">${item.opened_qty} Opened</span>`);
+            if (item.sealed_qty > 0) {
+              badges.push(`<span class="badge b-green">${item.sealed_qty} Sealed</span>`);
+            }
+          } else if (item.sealed_qty > 0 && !badges.length) {
+            badges.push(`<span class="badge b-green">${item.sealed_qty} Sealed</span>`);
+          }
           if (item.leftover_count > 0) badges.push(`<span class="badge b-gray">Leftover</span>`);
           if (item.latest_date_made && isHomemadeSource(item.preferred_store || "")) {
             badges.push(`<span class="badge b-teal" style="background:var(--teal-soft);color:var(--teal);">Made ${esc(item.latest_date_made.slice(0, 10))}</span>`);
@@ -586,20 +593,58 @@
     try {
       const item = await apiFetch(`api/items/${itemId}`);
       const fullLabel = item.package_size ? `${item.name} (${item.package_size})` : item.name;
-      const lotsHtml = (item.lots || []).length
-        ? item.lots.map((l) => `
-          <div class="zone-row">
+      const allLots = item.lots || [];
+      const openedLots = allLots.filter((l) => l.status === "opened");
+      const sealedLots = allLots.filter((l) => l.status !== "opened");
+
+      const renderLotRow = (l, isOpened) => {
+        const qtyNum = Number(l.quantity || 0);
+        const canSplitOpen = !isOpened && qtyNum > 1;
+        const metaParts = [];
+        if (isOpened) {
+          if (l.opened_at) metaParts.push(`Opened ${esc(l.opened_at.slice(0, 10))}`);
+        } else if (l.date_made) {
+          metaParts.push(`Made ${esc(l.date_made.slice(0, 10))}`);
+        }
+        if (l.effective_expiry) metaParts.push(`Exp ${esc(l.effective_expiry.slice(0, 10))}`);
+        if (l.notes) metaParts.push(esc(l.notes));
+        const statusPill = isOpened
+          ? `<span class="badge b-amber">Opened</span>`
+          : `<span class="badge b-green">Sealed</span>`;
+        const openBtn = isOpened
+          ? ""
+          : `<button class="btn btn-amber btn-sm" onclick="window._quickLotAction('${esc(l.short_code)}','open',${item.id},${canSplitOpen})">${canSplitOpen ? "Open 1" : "Open"}</button>`;
+        return `
+          <div class="zone-row ${isOpened ? "lot-row-opened" : "lot-row-sealed"}">
             <div>
-              <strong>${l.quantity} ${esc(item.unit)}</strong> · <code>${esc(l.short_code)}</code>
-              <div class="muted">${esc(l.status)}${l.date_made ? ` · Made ${esc(l.date_made.slice(0, 10))}` : ""}${l.effective_expiry ? ` · Exp ${esc(l.effective_expiry.slice(0, 10))}` : ""}${l.notes ? ` · ${esc(l.notes)}` : ""}</div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong>${l.quantity} ${esc(item.unit)}</strong>
+                ${statusPill}
+                <code>${esc(l.short_code)}</code>
+              </div>
+              <div class="muted mt-4" style="font-size:12px;">${metaParts.join(" · ") || (isOpened ? "Currently open" : "Unopened")}</div>
             </div>
             <div class="row-actions">
               <button class="btn btn-outline btn-sm" style="width:auto;" data-action="show-lot-label" data-lot-id="${l.id}" data-title="${esc(fullLabel)}" data-code="${esc(l.short_code)}">QR</button>
-              <button class="btn btn-amber btn-sm" onclick="window._quickLotAction('${esc(l.short_code)}','open',${item.id})">Open</button>
+              ${openBtn}
               <button class="btn btn-green btn-sm" onclick="window._quickLotAction('${esc(l.short_code)}','consume',${item.id})">-1</button>
             </div>
-          </div>`).join("")
-        : `<p class="muted">No active stock lots. Out of stock!</p>`;
+          </div>`;
+      };
+
+      let lotsHtml = "";
+      if (!allLots.length) {
+        lotsHtml = `<p class="muted">No active stock lots. Out of stock!</p>`;
+      } else {
+        if (openedLots.length) {
+          lotsHtml += `<div class="lot-section-head lot-head-opened"><span>Opened</span><span class="muted">${item.opened_qty ?? openedLots.length} ${esc(item.unit)}</span></div>`;
+          lotsHtml += openedLots.map((l) => renderLotRow(l, true)).join("");
+        }
+        if (sealedLots.length) {
+          lotsHtml += `<div class="lot-section-head lot-head-sealed"><span>Unopened / Sealed</span><span class="muted">${item.sealed_qty ?? sealedLots.length} ${esc(item.unit)}</span></div>`;
+          lotsHtml += sealedLots.map((l) => renderLotRow(l, false)).join("");
+        }
+      }
 
       const prices = item.price_history || [];
       const priceHtml = prices.length
@@ -638,8 +683,7 @@
            ${item.barcode ? `<span class="badge b-gray">UPC: ${esc(item.barcode)}</span>` : ""}
          </div>
          ${recipeBanner ? `<div class="row-actions" style="margin-bottom:10px;">${recipeBanner}</div>` : ""}
-         <h3 class="mt-8">Active Lots</h3>
-         <div class="mt-8">${lotsHtml}</div>
+         ${lotsHtml}
          <div class="search-row mt-12">
            <input type="number" id="modal-add-qty" value="1" step="any" min="0" inputmode="decimal" style="max-width:96px;" aria-label="Quantity to add">
            <button class="btn btn-teal btn-sm" onclick="window._quickRestockLot(${item.id})">+ Add Stock</button>
@@ -736,9 +780,12 @@
     }
   };
 
-  window._quickLotAction = async (code, action, itemId) => {
+  window._quickLotAction = async (code, action, itemId, splitOne = false) => {
     try {
-      const res = await apiFetch(`api/scan/${code}/${action}`, { method: "POST" });
+      const opts = action === "open" && splitOne
+        ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ split_one: true }) }
+        : { method: "POST" };
+      const res = await apiFetch(`api/scan/${code}/${action}`, opts);
       showToast(res.message, res.action_id);
       await loadPantry();
       window._openItemDetail(itemId);
@@ -897,7 +944,9 @@
       const res = await apiFetch(`api/barcode/${encodeURIComponent(code)}`);
       if (res.source === "local" && res.found) {
         const item = res.item;
-        const firstLot = (res.active_lots || [])[0];
+        const activeLots = res.active_lots || [];
+        const firstSealed = activeLots.find((l) => l.status === "sealed");
+        const firstActive = activeLots.find((l) => l.status === "opened") || firstSealed;
         out.innerHTML = `
           <div class="zone-row" style="flex-direction:column;align-items:stretch;">
             <div><strong>${esc(item.name)}</strong>${sizeBadge(item.package_size)} <span class="badge b-green">Already in Pantry</span>
@@ -905,8 +954,8 @@
             </div>
             <div class="row-actions mt-8">
               <button class="btn btn-teal btn-sm" onclick="window._quickRestockLot(${item.id})">+1 Restock</button>
-              ${firstLot ? `<button class="btn btn-amber btn-sm" onclick="window._quickLotAction('${esc(firstLot.short_code)}','open',${item.id})">Mark Opened</button>
-              <button class="btn btn-green btn-sm" onclick="window._quickLotAction('${esc(firstLot.short_code)}','consume',${item.id})">Consumed (-1)</button>` : ""}
+              ${firstSealed ? `<button class="btn btn-amber btn-sm" onclick="window._quickLotAction('${esc(firstSealed.short_code)}','open',${item.id},${Number(firstSealed.quantity) > 1})">${Number(firstSealed.quantity) > 1 ? "Open 1" : "Mark Opened"}</button>` : ""}
+              ${firstActive ? `<button class="btn btn-green btn-sm" onclick="window._quickLotAction('${esc(firstActive.short_code)}','consume',${item.id})">Consumed (-1)</button>` : ""}
             </div>
           </div>`;
       } else if (res.found) {
@@ -1123,25 +1172,39 @@
       : safeUrl
         ? `<a class="btn btn-outline recipe-link-btn" href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">↗ ${esc(item.recipe_title || "Open Recipe")}</a>`
         : "";
+    const canSplitOpen = lot.status === "sealed" && Number(lot.quantity || 0) > 1;
+    const openBtnHtml = lot.status === "sealed"
+      ? `<button class="btn btn-amber btn-lg" onclick="window._scanAct('${esc(lot.short_code)}','open',${canSplitOpen})">${canSplitOpen ? `Open 1 (keep ${Number(lot.quantity) - 1} sealed)` : "Mark Opened"}</button>`
+      : "";
+    const consumeBtnHtml = lot.status !== "consumed"
+      ? `<button class="btn btn-green btn-lg" onclick="window._scanAct('${esc(lot.short_code)}','consume')">Consumed (-1)</button>`
+      : "";
+    const alreadyOpenedNote = lot.status === "opened" && lot.opened_at
+      ? `<p class="mt-6" style="font-size:12.5px;color:var(--muted);">Already opened on ${esc(lot.opened_at.slice(0, 10))}</p>`
+      : "";
     el.innerHTML = `
       <div class="scan-hero">
         <span class="badge ${lot.status === "consumed" ? "b-red" : lot.status === "opened" ? "b-amber" : "b-green"}">${esc(lot.status.toUpperCase())}</span>
         <h2 class="mt-8">${esc(item.name)}${sizeBadge(item.package_size)}</h2>
         <p class="muted">${esc(zone ? zone.name : item.category)}${item.preferred_store ? ` · ${esc(item.preferred_store)}` : ""} · ${lot.quantity} ${esc(item.unit)} in this container · Code: <code>${esc(lot.short_code)}</code></p>
+        ${alreadyOpenedNote}
         ${lot.date_made ? `<p class="mt-6" style="font-size:13px;font-weight:700;color:var(--teal);">Made ${esc(lot.date_made.slice(0, 10))}</p>` : ""}
         ${exp ? `<p class="mt-6" style="font-size:13px;font-weight:700;color:var(--badge-amber-ink);">Best by ${esc(exp.slice(0, 10))}</p>` : ""}
         <div class="scan-actions">
-          <button class="btn btn-amber btn-lg" onclick="window._scanAct('${esc(lot.short_code)}','open')">Mark Opened</button>
-          <button class="btn btn-green btn-lg" onclick="window._scanAct('${esc(lot.short_code)}','consume')">Consumed (-1)</button>
+          ${openBtnHtml}
+          ${consumeBtnHtml}
           ${recipeBtn}
           <button class="btn btn-outline" data-action="show-lot-label" data-lot-id="${lot.id}" data-title="${esc(fullLabel)}" data-code="${esc(lot.short_code)}">View 14×40 mm QR Label</button>
         </div>
       </div>`;
   }
 
-  window._scanAct = async (code, action) => {
+  window._scanAct = async (code, action, splitOne = false) => {
     try {
-      const res = await apiFetch(`api/scan/${encodeURIComponent(code)}/${action}`, { method: "POST" });
+      const opts = action === "open" && splitOne
+        ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ split_one: true }) }
+        : { method: "POST" };
+      const res = await apiFetch(`api/scan/${encodeURIComponent(code)}/${action}`, opts);
       renderScanDetail(res);
       showToast(res.message || "Updated!", res.action_id);
       loadPantry();

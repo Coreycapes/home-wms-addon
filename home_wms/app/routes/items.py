@@ -144,6 +144,9 @@ def _enrich_item(conn, row, zone_map: dict[int, str], today: date) -> dict:
     lots: list[dict] = []
     total_qty = 0.0
     opened_count = 0
+    opened_qty = 0.0
+    sealed_count = 0
+    sealed_qty = 0.0
     leftover_count = 0
     earliest_expiry: Optional[str] = None
     latest_date_made: Optional[str] = None
@@ -166,9 +169,14 @@ def _enrich_item(conn, row, zone_map: dict[int, str], today: date) -> dict:
                 earliest_expiry = eff
         else:
             ld["days_left"] = None
-        total_qty += float(ld["quantity"] or 0)
+        qty_val = float(ld["quantity"] or 0)
+        total_qty += qty_val
         if ld["status"] == "opened":
             opened_count += 1
+            opened_qty += qty_val
+        else:
+            sealed_count += 1
+            sealed_qty += qty_val
         if ld["is_leftover"]:
             leftover_count += 1
         lots.append(ld)
@@ -197,6 +205,9 @@ def _enrich_item(conn, row, zone_map: dict[int, str], today: date) -> dict:
             "total_qty": round(total_qty, 2),
             "lot_count": len(lots),
             "opened_count": opened_count,
+            "opened_qty": round(opened_qty, 2),
+            "sealed_count": sealed_count,
+            "sealed_qty": round(sealed_qty, 2),
             "leftover_count": leftover_count,
             "earliest_expiry": earliest_expiry,
             "latest_date_made": latest_date_made,
@@ -342,6 +353,9 @@ def _enrich_items_bulk(conn, rows, zone_map: dict[int, str], today: date) -> lis
         lots: list[dict] = []
         total_qty = 0.0
         opened_count = 0
+        opened_qty = 0.0
+        sealed_count = 0
+        sealed_qty = 0.0
         leftover_count = 0
         earliest_expiry: Optional[str] = None
         latest_date_made: Optional[str] = None
@@ -363,9 +377,14 @@ def _enrich_items_bulk(conn, rows, zone_map: dict[int, str], today: date) -> lis
                     earliest_expiry = eff
             else:
                 ld["days_left"] = None
-            total_qty += float(ld["quantity"] or 0)
+            qty_val = float(ld["quantity"] or 0)
+            total_qty += qty_val
             if ld["status"] == "opened":
                 opened_count += 1
+                opened_qty += qty_val
+            else:
+                sealed_count += 1
+                sealed_qty += qty_val
             if ld["is_leftover"]:
                 leftover_count += 1
             lots.append(ld)
@@ -386,6 +405,9 @@ def _enrich_items_bulk(conn, rows, zone_map: dict[int, str], today: date) -> lis
                 "total_qty": round(total_qty, 2),
                 "lot_count": len(lots),
                 "opened_count": opened_count,
+                "opened_qty": round(opened_qty, 2),
+                "sealed_count": sealed_count,
+                "sealed_qty": round(sealed_qty, 2),
                 "leftover_count": leftover_count,
                 "earliest_expiry": earliest_expiry,
                 "latest_date_made": latest_date_made,
@@ -494,6 +516,8 @@ def list_items(
             items.sort(key=lambda x: x["days_left"] if x["days_left"] is not None else 999)
         elif filter_type == "opened":
             items = [i for i in items if i["opened_count"] > 0]
+        elif filter_type == "sealed":
+            items = [i for i in items if i["sealed_count"] > 0]
         elif filter_type == "leftovers":
             items = [i for i in items if i["leftover_count"] > 0]
 
