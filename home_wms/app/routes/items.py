@@ -98,6 +98,7 @@ class BatchItemEntry(BaseModel):
     barcode: Optional[str] = None
     par_level: float = Field(default=1, ge=0)
     restock_qty: float = Field(default=1, ge=0)
+    merge_item_id: Optional[int] = None
 
 
 class BatchImportPayload(BaseModel):
@@ -508,22 +509,42 @@ def create_item(payload: ItemCreate) -> dict:
 @router.post("/items/batch", status_code=201)
 def batch_import_items(payload: BatchImportPayload) -> dict:
     created: list[dict] = []
+    merged_count = 0
+    created_new_count = 0
+    clean_store = (payload.store or "").strip() or None
     with db_session() as conn:
+        if clean_store:
+            ensure_source_exists(conn, clean_store)
+        zone_map = _load_zone_map(conn)
         for entry in payload.items:
-            zone_id = entry.zone_id or _resolve_zone_by_name(conn, entry.suggested_zone) or _resolve_zone_by_name(conn, entry.category)
-            # Reuse existing item with matching exact name + package_size (case-insensitive) when present
+            zone_id = (
+                entry.zone_id
+                or _resolve_zone_by_name(conn, entry.suggested_zone)
+                or _resolve_zone_by_name(conn, entry.category)
+            )
             clean_size = (entry.package_size or "").strip()
-            existing = conn.execute(
-                "SELECT * FROM items WHERE LOWER(name) = LOWER(?) AND LOWER(COALESCE(package_size, '')) = LOWER(?) LIMIT 1",
-                (entry.name.strip(), clean_size),
-            ).fetchone()
+            existing = None
+            if entry.merge_item_id is not None and entry.merge_item_id > 0:
+                existing = conn.execute(
+                    "SELECT * FROM items WHERE id = ? LIMIT 1",
+                    (entry.merge_item_id,),
+                ).fetchone()
+            elif entry.merge_item_id == -1:
+                existing = None
+            else:
+                existing = conn.execute(
+                    "SELECT * FROM items WHERE LOWER(name) = LOWER(?) AND LOWER(COALESCE(package_size, '')) = LOWER(?) LIMIT 1",
+                    (entry.name.strip(), clean_size),
+                ).fetchone()
+
             now = utc_now_iso()
             purchased = payload.purchased_at or today_iso()
             if existing:
                 item_id = int(existing["id"])
+                shelf_days = entry.shelf_life_days or existing["default_shelf_life_days"]
                 expiry = None
-                if entry.shelf_life_days:
-                    expiry = (date.today() + timedelta(days=int(entry.shelf_life_days))).isoformat()
+                if shelf_days:
+                    expiry = (date.today() + timedelta(days=int(shelf_days))).isoformat()
                 code = generate_short_code(conn, "stock_lots")
                 lcur = conn.execute(
                     """
@@ -540,13 +561,14 @@ def batch_import_items(payload: BatchImportPayload) -> dict:
                         INSERT INTO price_history (item_id, store, price, quantity, unit_price, purchased_at, source)
                         VALUES (?, ?, ?, ?, ?, ?, 'receipt')
                         """,
-                        (item_id, payload.store or None, entry.price, qty, round(entry.price / qty, 4), purchased),
+                        (item_id, clean_store, entry.price, qty, round(entry.price / qty, 4), purchased),
                     )
                 conn.execute("UPDATE items SET updated_at = ? WHERE id = ?", (now, item_id))
-                zone_map = _load_zone_map(conn)
                 item_row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
                 enriched = _enrich_item(conn, item_row, zone_map, date.today())
                 enriched["created_lot"] = lot
+                enriched["merged"] = True
+                merged_count += 1
                 created.append(enriched)
             else:
                 item_payload = ItemCreate(
@@ -560,10 +582,10 @@ def batch_import_items(payload: BatchImportPayload) -> dict:
                     restock_qty=entry.restock_qty,
                     default_shelf_life_days=entry.shelf_life_days,
                     open_shelf_life_days=entry.open_shelf_life_days,
-                    preferred_store=payload.store,
+                    preferred_store=clean_store,
                     initial_quantity=entry.quantity,
                     price=entry.price,
-                    store=payload.store,
+                    store=clean_store,
                     purchased_at=purchased,
                 )
                 res = _create_item_internal(conn, item_payload)
@@ -572,8 +594,15 @@ def batch_import_items(payload: BatchImportPayload) -> dict:
                         "UPDATE price_history SET source = 'receipt' WHERE item_id = ?",
                         (res["id"],),
                     )
+                res["merged"] = False
+                created_new_count += 1
                 created.append(res)
-    return {"created_count": len(created), "items": created}
+    return {
+        "created_count": len(created),
+        "merged_count": merged_count,
+        "created_new_count": created_new_count,
+        "items": created,
+    }
 
 
 @router.get("/items/{item_id}")

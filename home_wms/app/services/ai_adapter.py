@@ -38,6 +38,7 @@ async def _call_gemini(
     prompt: str,
     image_bytes: bytes | None = None,
     mime_type: str = "image/jpeg",
+    images: list[tuple[bytes, str]] | None = None,
 ) -> Any:
     api_key = settings.gemini_api_key.strip()
     if not api_key:
@@ -51,13 +52,18 @@ async def _call_gemini(
     model = settings.gemini_model.strip() or DEFAULT_GEMINI_MODEL
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
+    img_list = (
+        images
+        if images is not None
+        else ([(image_bytes, mime_type or "image/jpeg")] if image_bytes else [])
+    )
     parts: list[dict[str, Any]] = [{"text": prompt}]
-    if image_bytes:
+    for data_bytes, mt in img_list:
         parts.append(
             {
                 "inline_data": {
-                    "mime_type": mime_type or "image/jpeg",
-                    "data": base64.b64encode(image_bytes).decode("ascii"),
+                    "mime_type": mt or "image/jpeg",
+                    "data": base64.b64encode(data_bytes).decode("ascii"),
                 }
             }
         )
@@ -112,12 +118,18 @@ async def _call_ollama(
     settings: AppSettings,
     prompt: str,
     image_bytes: bytes | None = None,
+    images: list[tuple[bytes, str]] | None = None,
 ) -> Any:
     base_url = settings.ollama_url.rstrip("/")
     model = settings.ollama_model.strip() or "qwen2.5:3b"
     msg: dict[str, Any] = {"role": "user", "content": prompt}
-    if image_bytes:
-        msg["images"] = [base64.b64encode(image_bytes).decode("ascii")]
+    img_list = (
+        images
+        if images is not None
+        else ([(image_bytes, "image/jpeg")] if image_bytes else [])
+    )
+    if img_list:
+        msg["images"] = [base64.b64encode(data_bytes).decode("ascii") for data_bytes, _ in img_list]
 
     payload = {
         "model": model,
@@ -146,24 +158,26 @@ async def _generate_json(
     prompt: str,
     image_bytes: bytes | None = None,
     mime_type: str = "image/jpeg",
+    images: list[tuple[bytes, str]] | None = None,
 ) -> Any:
     if settings.ai_provider == "disabled":
         raise AIConfigError(
             "AI features are currently disabled. Enable Google Gemini or Local Ollama in Settings."
         )
     if settings.ai_provider == "gemini_free":
-        return await _call_gemini(settings, prompt, image_bytes, mime_type)
+        return await _call_gemini(settings, prompt, image_bytes, mime_type, images=images)
     if settings.ai_provider == "ollama_local":
-        return await _call_ollama(settings, prompt, image_bytes)
+        return await _call_ollama(settings, prompt, image_bytes, images=images)
     raise AIConfigError(f"Unknown AI provider: {settings.ai_provider}")
 
 
-async def parse_receipt_image(
-    settings: AppSettings, image_bytes: bytes, mime_type: str
+async def parse_receipt_images(
+    settings: AppSettings, images: list[tuple[bytes, str]]
 ) -> dict[str, Any]:
     prompt = """You are parsing a grocery or household store receipt for a home inventory app.
 Extract all real trackable products (skip tax, subtotal, total, discounts, bag fees, loyalty points, payment lines).
 Translate cryptic store abbreviations into clear human-readable product names.
+If multiple photos of the same long receipt are provided, combine all pages into one unified list and deduplicate any overlapping lines visible across consecutive photos.
 Return STRICT JSON with this exact shape:
 {
   "store": "Store name or empty string",
@@ -172,6 +186,7 @@ Return STRICT JSON with this exact shape:
     {
       "raw_text": "Original receipt line",
       "name": "Clean product name",
+      "package_size": "e.g. 1L, 500ml, 16oz, 12-pack, or empty string",
       "quantity": 1,
       "unit": "pcs|gal|oz|lb|box|bag|can|bottle|pack",
       "price": 4.29,
@@ -182,14 +197,21 @@ Return STRICT JSON with this exact shape:
     }
   ]
 }"""
-    parsed = await _generate_json(settings, prompt, image_bytes, mime_type)
+    parsed = await _generate_json(settings, prompt, images=images)
     if isinstance(parsed, list):
         parsed = {"store": "", "purchased_at": "", "items": parsed}
     parsed.setdefault("store", "")
     parsed.setdefault("purchased_at", "")
     parsed.setdefault("items", [])
     parsed["provider"] = settings.ai_provider
+    parsed["page_count"] = len(images)
     return parsed
+
+
+async def parse_receipt_image(
+    settings: AppSettings, image_bytes: bytes, mime_type: str
+) -> dict[str, Any]:
+    return await parse_receipt_images(settings, [(image_bytes, mime_type)])
 
 
 async def identify_product_image(

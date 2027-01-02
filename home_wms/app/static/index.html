@@ -230,13 +230,14 @@
         <!-- AI Receipt Capture -->
         <div id="mode-receipt" class="add-card">
           <h2>AI Receipt Scanner</h2>
-          <p class="muted">Snap a grocery receipt or pick an existing photo — AI extracts items, zones &amp; prices.</p>
+          <p class="muted">Snap one or more photos of a receipt (or pick existing photos) — AI extracts items, sizes, zones &amp; prices.</p>
           <div class="row-actions mt-8" style="flex-wrap:nowrap;">
             <button type="button" class="btn btn-teal" style="width:100%;" id="receipt-camera-btn">Take Photo</button>
             <button type="button" class="btn btn-outline" style="width:100%;" id="receipt-gallery-btn">Choose Photo</button>
           </div>
+          <p class="muted mt-6" style="font-size:12px;">Long receipt? Tap Take Photo or Choose Photo again to add pages (up to 6).</p>
           <input type="file" id="receipt-camera-file" accept="image/*" capture="environment" class="hidden">
-          <input type="file" id="receipt-file" class="hidden">
+          <input type="file" id="receipt-file" multiple class="hidden">
           <div id="receipt-preview" class="muted mt-8 hidden"></div>
           <button type="button" class="btn btn-teal btn-lg mt-12" id="receipt-parse-btn">Analyze Receipt</button>
           <div id="receipt-status" class="muted mt-8"></div>
@@ -400,6 +401,7 @@
             <button type="submit" class="btn btn-teal">Add</button>
           </form>
           <div id="grocery-matches" class="match-box hidden mt-8"></div>
+          <div id="grocery-bulk-bar" class="mt-8 hidden"></div>
           <div id="grocery-list" class="mt-12"></div>
         </div>
 

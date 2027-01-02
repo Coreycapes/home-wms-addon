@@ -861,3 +861,80 @@ textarea {
   color: var(--muted);
   margin: 8px 0 12px;
 }
+
+/* Editable Receipt Review & Multi-Photo Queue */
+.receipt-page-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+}
+.receipt-trip-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+.receipt-trip-bar label,
+.receipt-edit-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.receipt-edit-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.receipt-edit-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.receipt-edit-head .rec-check {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--teal);
+  flex-shrink: 0;
+}
+.receipt-edit-head .rec-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  padding: 6px 8px;
+}
+.receipt-edit-grid-4 {
+  display: grid;
+  grid-template-columns: 0.7fr 0.9fr 1fr 0.9fr;
+  gap: 6px;
+}
+.receipt-edit-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 8px;
+}
+.receipt-edit-card input,
+.receipt-edit-card select,
+.receipt-trip-bar input {
+  padding: 6px 8px;
+  font-size: 13px;
+}
+@media (max-width: 480px) {
+  .receipt-edit-grid-4 {
+    grid-template-columns: 1fr 1fr;
+  }
+  .receipt-trip-bar,
+  .receipt-edit-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}

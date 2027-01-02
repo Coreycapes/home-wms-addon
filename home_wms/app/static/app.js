@@ -18,7 +18,7 @@
     qrScanner: null,
     upcScanner: null,
     receiptData: null,
-    receiptFile: null,
+    receiptFiles: [],
     productFile: null,
   };
 
@@ -82,6 +82,15 @@
       window._jumpToCreateItem(btn.dataset.name || "");
     } else if (act === "add-missing") {
       window._addMissing(btn.dataset.name || "");
+    } else if (act === "remove-receipt-page") {
+      const idx = Number(btn.dataset.idx);
+      if (Number.isInteger(idx) && idx >= 0 && idx < state.receiptFiles.length) {
+        state.receiptFiles.splice(idx, 1);
+        renderReceiptPhotoQueue();
+      }
+    } else if (act === "clear-receipt-pages") {
+      state.receiptFiles = [];
+      renderReceiptPhotoQueue();
     }
   });
 
@@ -1186,14 +1195,82 @@
     galInput?.addEventListener("change", (e) => handlePicked(e.target.files && e.target.files[0]));
   }
 
-  wireImagePickers({
-    cameraBtnId: "receipt-camera-btn",
-    galleryBtnId: "receipt-gallery-btn",
-    cameraInputId: "receipt-camera-file",
-    galleryInputId: "receipt-file",
-    previewId: "receipt-preview",
-    onFile: (file) => { state.receiptFile = file; },
+  const MAX_RECEIPT_PAGES = 6;
+  let receiptPreviewUrls = [];
+
+  function isImageFile(file) {
+    const mime = (file.type || "").toLowerCase();
+    const fname = (file.name || "").toLowerCase();
+    return !mime || mime.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif|gif|bmp)$/.test(fname);
+  }
+
+  function renderReceiptPhotoQueue() {
+    const preview = document.getElementById("receipt-preview");
+    receiptPreviewUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) {} });
+    receiptPreviewUrls = [];
+    if (!preview) return;
+    if (!state.receiptFiles.length) {
+      preview.innerHTML = "";
+      preview.classList.add("hidden");
+      return;
+    }
+    preview.classList.remove("hidden");
+    const rows = state.receiptFiles.map((file, idx) => {
+      const url = URL.createObjectURL(file);
+      receiptPreviewUrls.push(url);
+      return `
+        <div class="zone-row receipt-page-strip">
+          <img src="${url}" alt="Receipt page ${idx + 1}" style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--border);flex-shrink:0;">
+          <div style="min-width:0;flex:1;">
+            <strong style="display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Page ${idx + 1}: ${esc(file.name || "Photo")}</strong>
+            <span class="muted" style="font-size:11.5px;">${Math.max(1, Math.round(file.size / 1024))} KB</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" style="width:auto;" data-action="remove-receipt-page" data-idx="${idx}" aria-label="Remove page ${idx + 1}">×</button>
+        </div>`;
+    }).join("");
+    const clearBtn = state.receiptFiles.length > 1
+      ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+           <span class="muted" style="font-size:12px;">${state.receiptFiles.length} / ${MAX_RECEIPT_PAGES} page(s) queued</span>
+           <button type="button" class="btn btn-outline btn-sm" style="width:auto;" data-action="clear-receipt-pages">Clear all</button>
+         </div>`
+      : "";
+    preview.innerHTML = `<div class="form-stack" style="gap:6px;">${rows}</div>${clearBtn}`;
+  }
+
+  function addReceiptFiles(fileList) {
+    const incoming = Array.from(fileList || []);
+    if (!incoming.length) return;
+    let added = 0;
+    let rejected = 0;
+    let capped = false;
+    for (const file of incoming) {
+      if (!isImageFile(file)) {
+        rejected += 1;
+        continue;
+      }
+      if (state.receiptFiles.length >= MAX_RECEIPT_PAGES) {
+        capped = true;
+        break;
+      }
+      state.receiptFiles.push(file);
+      added += 1;
+    }
+    if (rejected > 0) showToast("Skipped non-image file (pick JPG, PNG, WebP, or HEIC).");
+    else if (capped) showToast(`Maximum ${MAX_RECEIPT_PAGES} receipt pages per scan.`);
+    else if (added > 0 && state.receiptFiles.length > 1) showToast(`Added page ${state.receiptFiles.length} of receipt.`);
+    renderReceiptPhotoQueue();
+  }
+
+  document.getElementById("receipt-camera-btn")?.addEventListener("click", () => {
+    const el = document.getElementById("receipt-camera-file");
+    if (el) { el.value = ""; el.click(); }
   });
+  document.getElementById("receipt-gallery-btn")?.addEventListener("click", () => {
+    const el = document.getElementById("receipt-file");
+    if (el) { el.value = ""; el.click(); }
+  });
+  document.getElementById("receipt-camera-file")?.addEventListener("change", (e) => addReceiptFiles(e.target.files));
+  document.getElementById("receipt-file")?.addEventListener("change", (e) => addReceiptFiles(e.target.files));
 
   wireImagePickers({
     cameraBtnId: "product-camera-btn",
@@ -1204,52 +1281,165 @@
     onFile: (file) => { state.productFile = file; },
   });
 
-  // AI Receipt Scanning
+  function resolveInitialZoneId(it) {
+    if (it.matched_zone_id) return Number(it.matched_zone_id);
+    const hint = (it.suggested_zone || it.category || "").trim().toLowerCase();
+    if (hint) {
+      const exact = state.zones.find((z) => z.name.toLowerCase() === hint);
+      if (exact) return exact.id;
+      const partial = state.zones.find((z) => z.name.toLowerCase().includes(hint));
+      if (partial) return partial.id;
+    }
+    const pantry = state.zones.find((z) => z.name.toLowerCase() === "pantry");
+    return pantry ? pantry.id : (state.zones[0] ? state.zones[0].id : "");
+  }
+
+  // AI Receipt Scanning (Multi-photo + Inline Edit + Smart Pantry Merge)
   document.getElementById("receipt-parse-btn").addEventListener("click", async () => {
-    const file = state.receiptFile
-      || document.getElementById("receipt-file")?.files?.[0]
-      || document.getElementById("receipt-camera-file")?.files?.[0];
     const status = document.getElementById("receipt-status");
     const results = document.getElementById("receipt-results");
-    if (!file) { showToast("Take a receipt photo or choose one from your gallery first."); return; }
-    status.textContent = "Analyzing receipt with AI…";
+    if (!state.receiptFiles.length) {
+      showToast("Take a receipt photo or choose one from your gallery first.");
+      return;
+    }
+    const count = state.receiptFiles.length;
+    status.textContent = `Analyzing ${count} receipt photo${count > 1 ? "s" : ""} with AI…`;
     results.innerHTML = "";
     const fd = new FormData();
-    fd.append("file", file);
+    state.receiptFiles.forEach((f) => fd.append("files", f));
     try {
       const data = await apiFetch("api/ai/receipt", { method: "POST", body: fd });
       state.receiptData = data;
       const items = data.items || [];
-      status.textContent = `Found ${items.length} item(s)${data.store ? ` at ${data.store}` : ""} (${data.provider}).`;
+      const pagesLabel = data.page_count > 1 ? ` across ${data.page_count} pages` : "";
+      const matchedCount = items.filter((it) => it.matched_item_id).length;
+      status.textContent = `Found ${items.length} item(s)${pagesLabel}${data.store ? ` at ${data.store}` : ""}${matchedCount ? ` · ${matchedCount} matched existing pantry` : ""} (${data.provider}).`;
       if (!items.length) return;
-      results.innerHTML =
-        items.map((it, idx) => `
-          <label class="zone-row" style="cursor:pointer;">
-            <div style="display:flex;align-items:center;gap:10px;">
-              <input type="checkbox" class="rec-check" data-idx="${idx}" checked style="width:18px;height:18px;accent-color:#0D9488;">
-              <div>
-                <strong>${esc(it.name)}</strong>${sizeBadge(it.package_size)}
-                <div class="muted">${it.quantity || 1} ${esc(it.unit || "each")} · ${esc(it.suggested_zone || it.category || "Pantry")}${it.price != null ? ` · $${Number(it.price).toFixed(2)}` : ""}</div>
-              </div>
+
+      const sourceOpts = (state.sources || []).map((s) => `<option value="${esc(s.name)}"></option>`).join("");
+      const cardsHtml = items.map((it, idx) => {
+        const defaultZoneId = resolveInitialZoneId(it);
+        const zoneOpts = state.zones.map((z) =>
+          `<option value="${z.id}" ${Number(defaultZoneId) === z.id ? "selected" : ""}>${esc(z.name)}</option>`
+        ).join("");
+        const mergeOpts = `<option value="-1" ${!it.matched_item_id ? "selected" : ""}>Create new item</option>` +
+          state.allItems.map((ex) => {
+            const label = ex.package_size ? `${ex.name} (${ex.package_size})` : ex.name;
+            return `<option value="${ex.id}" ${Number(it.matched_item_id) === ex.id ? "selected" : ""}>Merge: ${esc(label)}</option>`;
+          }).join("");
+        const isMerged = Boolean(it.matched_item_id);
+        const badgeText = isMerged ? (it.match_confidence === "fuzzy" ? "Merge?" : "Merge") : "New";
+        const badgeCls = isMerged ? "b-green" : "b-blue";
+        const priceVal = it.price != null && it.price !== "" ? Number(it.price).toFixed(2) : "";
+        return `
+          <div class="receipt-edit-card" data-idx="${idx}">
+            <div class="receipt-edit-head">
+              <input type="checkbox" class="rec-check" checked aria-label="Include item ${idx + 1}">
+              <input type="text" class="rec-name" value="${esc(it.name || "")}" placeholder="Item name">
+              <span class="badge ${badgeCls} rec-badge">${badgeText}</span>
             </div>
-          </label>`).join("") +
-        `<button class="btn btn-teal btn-lg mt-12" id="receipt-save-btn">Save Selected to Pantry</button>`;
+            <div class="receipt-edit-grid-4">
+              <label>Qty
+                <input type="number" class="rec-qty" value="${esc(it.quantity ?? 1)}" step="any" min="0.01" inputmode="decimal">
+              </label>
+              <label>Unit
+                <input type="text" class="rec-unit" value="${esc(it.unit || "each")}" list="unit-presets" placeholder="unit">
+              </label>
+              <label>Size
+                <input type="text" class="rec-size" value="${esc(it.package_size || "")}" list="size-presets" placeholder="Size">
+              </label>
+              <label>Price ($)
+                <input type="number" class="rec-price" value="${esc(priceVal)}" step="0.01" min="0" inputmode="decimal" placeholder="$">
+              </label>
+            </div>
+            <div class="receipt-edit-grid-2">
+              <label>Zone
+                <select class="rec-zone">${zoneOpts}</select>
+              </label>
+              <label>Pantry Match
+                <select class="rec-merge">${mergeOpts}</select>
+              </label>
+            </div>
+          </div>`;
+      }).join("");
+
+      results.innerHTML = `
+        <datalist id="receipt-sources-list">${sourceOpts}</datalist>
+        <div class="receipt-trip-bar">
+          <label>Store
+            <input type="text" id="rec-store" list="receipt-sources-list" value="${esc(data.store || "")}" placeholder="e.g., Fresh Market">
+          </label>
+          <label>Purchase Date
+            <input type="date" id="rec-date" value="${esc((data.purchased_at || "").slice(0, 10) || todayIsoLocal())}">
+          </label>
+        </div>
+        <div class="form-stack mt-8" style="gap:8px;">${cardsHtml}</div>
+        <button type="button" class="btn btn-teal btn-lg mt-12" id="receipt-save-btn">Save Selected to Pantry</button>`;
+
+      // Live-update Merge / New badge when user changes the merge target
+      results.querySelectorAll(".rec-merge").forEach((sel) => {
+        sel.addEventListener("change", (ev) => {
+          const card = ev.target.closest(".receipt-edit-card");
+          const badge = card?.querySelector(".rec-badge");
+          if (!badge) return;
+          const isMerge = Number(ev.target.value) > 0;
+          badge.textContent = isMerge ? "Merge" : "New";
+          badge.classList.toggle("b-green", isMerge);
+          badge.classList.toggle("b-blue", !isMerge);
+        });
+      });
+
       document.getElementById("receipt-save-btn").addEventListener("click", async () => {
         const chosen = [];
-        document.querySelectorAll(".rec-check").forEach((cb) => { if (cb.checked) chosen.push(items[Number(cb.dataset.idx)]); });
-        if (!chosen.length) return;
-        const saved = await apiFetch("api/items/batch", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ store: data.store || null, purchased_at: data.purchased_at || null, items: chosen }),
+        results.querySelectorAll(".receipt-edit-card").forEach((card) => {
+          if (!card.querySelector(".rec-check")?.checked) return;
+          const orig = items[Number(card.dataset.idx)] || {};
+          const name = card.querySelector(".rec-name").value.trim();
+          if (!name) return;
+          const qtyRaw = Number(card.querySelector(".rec-qty").value);
+          const rawPrice = card.querySelector(".rec-price").value.trim();
+          const zoneVal = card.querySelector(".rec-zone").value;
+          const mergeVal = Number(card.querySelector(".rec-merge").value);
+          chosen.push({
+            name,
+            package_size: card.querySelector(".rec-size").value.trim() || null,
+            quantity: Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1,
+            unit: card.querySelector(".rec-unit").value.trim() || "each",
+            price: rawPrice === "" ? null : Number(rawPrice),
+            zone_id: zoneVal ? Number(zoneVal) : null,
+            category: orig.category || orig.suggested_zone || "Pantry",
+            suggested_zone: orig.suggested_zone || null,
+            shelf_life_days: orig.shelf_life_days || null,
+            open_shelf_life_days: orig.open_shelf_life_days || null,
+            merge_item_id: Number.isFinite(mergeVal) ? mergeVal : -1,
+          });
         });
-        showToast(`Imported ${saved.created_count} item(s)!`);
-        state.receiptFile = null;
-        const prev = document.getElementById("receipt-preview");
-        if (prev) { prev.innerHTML = ""; prev.classList.add("hidden"); }
-        results.innerHTML = "";
-        status.textContent = "";
-        loadPantry();
+        if (!chosen.length) {
+          showToast("Select at least one receipt item to save.");
+          return;
+        }
+        const storeVal = document.getElementById("rec-store")?.value.trim() || null;
+        const dateVal = document.getElementById("rec-date")?.value || null;
+        try {
+          const saved = await apiFetch("api/items/batch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ store: storeVal, purchased_at: dateVal, items: chosen }),
+          });
+          const m = saved.merged_count || 0;
+          const n = saved.created_new_count ?? (saved.created_count - m);
+          const parts = [];
+          if (m > 0) parts.push(`merged ${m} existing`);
+          if (n > 0) parts.push(`added ${n} new`);
+          showToast(`Saved! ${parts.join(", ") || `${saved.created_count} item(s)`}.`);
+          state.receiptFiles = [];
+          renderReceiptPhotoQueue();
+          results.innerHTML = "";
+          status.textContent = "";
+          await Promise.all([loadPantry(), loadSources()]);
+        } catch (saveErr) {
+          showToast(saveErr.message);
+        }
       });
     } catch (e) {
       status.textContent = e.message;
@@ -1662,6 +1852,26 @@
       } else {
         banner.innerHTML = `Local queue active (${data.pending_count} pending). Add your Home Assistant token in <strong>Settings</strong> to sync with Google Keep!`;
       }
+      const bulkBar = document.getElementById("grocery-bulk-bar");
+      if (bulkBar) {
+        if (data.pending_count > 0) {
+          bulkBar.classList.remove("hidden");
+          bulkBar.innerHTML = `<button type="button" class="btn btn-teal btn-sm" style="width:100%;" id="grocery-restock-all-btn">Bought All → Restock Pantry (${data.pending_count})</button>`;
+          document.getElementById("grocery-restock-all-btn")?.addEventListener("click", async () => {
+            if (data.pending_count > 1 && !confirm(`Restock all ${data.pending_count} pending item(s) into Pantry?`)) return;
+            try {
+              const res = await apiFetch("api/grocery/restock-all", { method: "POST" });
+              showToast(res.message);
+              await Promise.all([loadGrocery(), loadPantry()]);
+            } catch (err) {
+              showToast(err.message);
+            }
+          });
+        } else {
+          bulkBar.classList.add("hidden");
+          bulkBar.innerHTML = "";
+        }
+      }
       const el = document.getElementById("grocery-list");
       if (!data.items.length) {
         el.innerHTML = `<p class="muted">Your grocery list is empty. Items automatically appear here when stock drops below par level.</p>`;
@@ -1673,15 +1883,24 @@
             <div class="g-name">${esc(g.item_name)}${sizeBadge(g.package_size)}${g.quantity > 1 ? ` × ${g.quantity}` : ""}</div>
             <div class="muted">${g.ha_synced ? "Synced to Keep ✓" : g.last_error ? `Sync error: ${esc(g.last_error)}` : "Pending sync"}</div>
           </div>
-          <div class="row-actions">
-            ${g.status === "pending" ? `<button class="btn btn-green btn-sm" onclick="window._groceryDone(${g.id})">Got It</button>` : ""}
-            <button class="btn btn-outline btn-sm" style="width:auto;" onclick="window._groceryDel(${g.id})">×</button>
+          <div class="row-actions" style="flex-wrap:wrap;justify-content:flex-end;">
+            ${g.status === "pending" ? `<button class="btn btn-teal btn-sm" onclick="window._groceryRestock(${g.id})">Bought &amp; Restock</button><button class="btn btn-outline btn-sm" style="width:auto;" onclick="window._groceryDone(${g.id})" title="Mark done without adding stock">Done</button>` : ""}
+            <button class="btn btn-outline btn-sm" style="width:auto;" onclick="window._groceryDel(${g.id})" aria-label="Remove">×</button>
           </div>
         </div>`).join("");
     } catch (e) {
       showToast(e.message);
     }
   }
+  window._groceryRestock = async (id) => {
+    try {
+      const res = await apiFetch(`api/grocery/${id}/restock`, { method: "POST" });
+      showToast(res.message);
+      await Promise.all([loadGrocery(), loadPantry()]);
+    } catch (e) {
+      showToast(e.message);
+    }
+  };
   window._groceryDone = async (id) => { await apiFetch(`api/grocery/${id}/done`, { method: "POST" }); loadGrocery(); };
   window._groceryDel = async (id) => { await apiFetch(`api/grocery/${id}`, { method: "DELETE" }); loadGrocery(); };
 
